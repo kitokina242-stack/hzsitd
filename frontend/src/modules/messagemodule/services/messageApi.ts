@@ -1,15 +1,41 @@
 import { apiSlice } from '@/store/apiSlice';
 
+export interface ConversationMember {
+  conversation_member_id?: number;
+  conversation_id?: number;
+  user_id: number;
+  joined_at?: string;
+  left_at?: string | null;
+  user?: {
+    user_id: number;
+    first_name: string;
+    last_name: string;
+    email?: string;
+    phone?: string | null;
+    role?: string;
+    employee_number?: string;
+  };
+}
+
 export interface Conversation {
   conversation_id: number;
-  conversation_type: 'direct' | 'group';
+  conversation_type: 'direct' | 'group' | 'letter';
   letter_id?: number | null;
-  conversation_name: string;
+  conversation_name?: string | null;
   created_by: number;
   created_at: string;
   is_active: boolean;
   last_message?: string;
   unread_count?: number;
+  members?: ConversationMember[];
+}
+
+export interface CreateConversationRequest {
+  conversation_type: 'direct' | 'group' | 'letter';
+  conversation_name?: string | null;
+  letter_id?: number | null;
+  is_active?: boolean;
+  member_ids: number[]; // Required per OpenAPI spec: User IDs to include besides the creator
 }
 
 export interface ChatMessage {
@@ -38,25 +64,108 @@ export interface ChatMessage {
 
 export const messageApi = apiSlice.injectEndpoints({
   endpoints: (builder) => ({
-    getConversations: builder.query<{ success: boolean; data: Conversation[] }, void>({
-      query: () => '/conversations',
+    getConversations: builder.query<
+      { success: boolean; data: Conversation[]; meta?: any },
+      { conversation_type?: string; letter_id?: number; is_active?: boolean; q?: string } | void
+    >({
+      query: (params) => {
+        const queryParams = new URLSearchParams();
+        if (params?.conversation_type) queryParams.set('conversation_type', params.conversation_type);
+        if (params?.letter_id) queryParams.set('letter_id', String(params.letter_id));
+        if (params?.is_active !== undefined) queryParams.set('is_active', String(params.is_active));
+        if (params?.q) queryParams.set('q', params.q);
+        const qs = queryParams.toString();
+        return `/conversations${qs ? `?${qs}` : ''}`;
+      },
       providesTags: ['Conversations'],
+    }),
+
+    getConversation: builder.query<{ success: boolean; data: Conversation }, number>({
+      query: (conversationId) => `/conversations/${conversationId}`,
+      providesTags: (result, error, conversationId) => [
+        { type: 'Conversations', id: conversationId },
+      ],
     }),
 
     createConversation: builder.mutation<
       { success: boolean; data: Conversation },
-      { conversation_type: 'direct' | 'group'; conversation_name: string; letter_id?: number }
+      CreateConversationRequest
     >({
       query: (body) => ({
         url: '/conversations',
         method: 'POST',
-        body,
+        body: {
+          conversation_type: body.conversation_type,
+          conversation_name: body.conversation_name || undefined,
+          letter_id: body.letter_id || undefined,
+          is_active: body.is_active ?? true,
+          member_ids: body.member_ids,
+        },
       }),
       invalidatesTags: ['Conversations'],
     }),
 
-    getMessages: builder.query<{ success: boolean; data: ChatMessage[] }, number>({
-      query: (conversationId) => `/conversations/${conversationId}/messages`,
+    updateConversation: builder.mutation<
+      { success: boolean; data: Conversation },
+      { conversation_id: number; conversation_name?: string; is_active?: boolean; conversation_type?: string }
+    >({
+      query: ({ conversation_id, ...body }) => ({
+        url: `/conversations/${conversation_id}`,
+        method: 'PATCH',
+        body,
+      }),
+      invalidatesTags: (result, error, { conversation_id }) => [
+        { type: 'Conversations', id: conversation_id },
+        'Conversations',
+      ],
+    }),
+
+    getConversationMembers: builder.query<{ success: boolean; data: ConversationMember[] }, number>({
+      query: (conversationId) => `/conversations/${conversationId}/members`,
+      providesTags: (result, error, conversationId) => [
+        { type: 'Conversations', id: `members-${conversationId}` },
+      ],
+    }),
+
+    addConversationMembers: builder.mutation<
+      { success: boolean; data: any },
+      { conversation_id: number; user_ids: number[] }
+    >({
+      query: ({ conversation_id, user_ids }) => ({
+        url: `/conversations/${conversation_id}/members`,
+        method: 'POST',
+        body: { user_ids },
+      }),
+      invalidatesTags: (result, error, { conversation_id }) => [
+        { type: 'Conversations', id: `members-${conversation_id}` },
+        'Conversations',
+      ],
+    }),
+
+    removeConversationMember: builder.mutation<
+      { success: boolean; message: string },
+      { conversation_id: number; user_id: number }
+    >({
+      query: ({ conversation_id, user_id }) => ({
+        url: `/conversations/${conversation_id}/members/${user_id}`,
+        method: 'DELETE',
+      }),
+      invalidatesTags: (result, error, { conversation_id }) => [
+        { type: 'Conversations', id: `members-${conversation_id}` },
+        'Conversations',
+      ],
+    }),
+
+    leaveConversation: builder.mutation<{ success: boolean; message: string }, number>({
+      query: (conversation_id) => ({
+        url: `/conversations/${conversation_id}/leave`,
+        method: 'POST',
+      }),
+      invalidatesTags: ['Conversations'],
+    }),
+
+    getMessages: builder.query<{ success: boolean; data: ChatMessage[]; meta?: any }, number>({
+      query: (conversationId) => `/conversations/${conversationId}/messages?limit=100`,
       providesTags: (result, error, conversationId) => [
         { type: 'Messages', id: conversationId },
       ],
@@ -108,7 +217,13 @@ export const messageApi = apiSlice.injectEndpoints({
 
 export const {
   useGetConversationsQuery,
+  useGetConversationQuery,
   useCreateConversationMutation,
+  useUpdateConversationMutation,
+  useGetConversationMembersQuery,
+  useAddConversationMembersMutation,
+  useRemoveConversationMemberMutation,
+  useLeaveConversationMutation,
   useGetMessagesQuery,
   useSendMessageMutation,
   useEditMessageMutation,

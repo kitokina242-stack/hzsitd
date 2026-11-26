@@ -45,40 +45,48 @@
       <div class="container py-3">
         <div class="sign-in card mx-auto shadow-lg">
           <div class="card-body py-8 px-lg-5">
-            <a href="index.html" class="mb-8 hstack justify-content-center">
+            <a href="index.html" class="mb-6 hstack justify-content-center">
               <img src="../assets/images/logos/official-hzsitd-logo.svg" alt="HZSITD DOSIT Official Emblem" style="height: 72px; width: auto;" class="img-fluid">
             </a>
-            <div class="hstack gap-3">
-              <a href="javascript:void(0)"
-                class="btn btn-outline-light bg-white px-3 py-2 fs-4 text-dark w-50 fw-medium hstack gap-2 lh-lg justify-content-center">Sign
-                In with Google <img src="../assets/images/svgs/icon-google.svg" alt="google" class="img-fluid"></a>
-              <a href="javascript:void(0)"
-                class="btn btn-outline-light bg-white px-3 py-2 fs-4 text-dark w-50 fw-medium hstack gap-2 lh-lg justify-content-center">Sign
-                In with GitHub <img src="../assets/images/svgs/icon-github.svg" alt="google" class="img-fluid"></a>
-            </div>
-            <div class="position-relative hstack justify-content-center">
-              <hr class="my-8 w-100 d-block">
-              <p class="mb-0 fs-3 bg-body px-3 position-absolute top-50 start-50 translate-middle">OR</p>
+            <div class="text-center mb-6">
+              <h3 class="fs-6 fw-bold text-dark mb-1">Staff Clearance Registration</h3>
+              <p class="text-muted fs-3 mb-0">Central Ethiopia Regional State — Hadiya Zone Administration</p>
             </div>
             <form class="d-flex flex-column gap-3">
               <div>
-                <input type="text" id="disabledTextInput" class="form-control border-bottom" placeholder="Full Name (as per government ID)">
+                <label for="disabledTextInput" class="form-label fs-3 fw-medium text-dark mb-1">Full Name (as per Civil Service Record)</label>
+                <input type="text" id="disabledTextInput" class="form-control border-bottom" placeholder="e.g. Abebe Balcha" required>
               </div>
               <div>
-                <input type="email" class="form-control border-bottom" id="exampleInputEmail1" placeholder="Official Staff Email"
-                  aria-describedby="emailHelp">
+                <label for="exampleInputEmail1" class="form-label fs-3 fw-medium text-dark mb-1">Official Government Email</label>
+                <input type="email" class="form-control border-bottom" id="exampleInputEmail1" placeholder="e.g. abebe.b@hzsitd.gov.et"
+                  aria-describedby="emailHelp" required>
               </div>
               <div>
-                <input type="password" class="form-control border-bottom" id="inputPassword" placeholder="Create Password">
+                <label for="directorateSelect" class="form-label fs-3 fw-medium text-dark mb-1">Department / Directorate Assignment</label>
+                <select class="form-select border-bottom" id="directorateSelect" required>
+                  <option value="" selected disabled>Select your directorate...</option>
+                  <option>Software Development & Systems Directorate</option>
+                  <option>IT Infrastructure & Network Administration</option>
+                  <option>Science & Technology Popularization Directorate</option>
+                  <option>Innovation & Technology Transfer Directorate</option>
+                  <option>ICT Capacity Building & Training Directorate</option>
+                  <option>Zonal Woreda Interconnection & Technical Support</option>
+                  <option>Planning, Monitoring & Evaluation Directorate</option>
+                </select>
+              </div>
+              <div>
+                <label for="inputPassword" class="form-label fs-3 fw-medium text-dark mb-1">Create Secure Passphrase</label>
+                <input type="password" class="form-control border-bottom" id="inputPassword" placeholder="Minimum 8 characters" required>
               </div>
 
-              <a href="sign-in.html" class="btn btn-dark w-100 justify-content-center py-2 fw-medium my-7 fs-4 lh-lg">
-                Submit Registration Request
+              <a href="/login" class="btn btn-dark w-100 justify-content-center py-2 fw-medium my-4 fs-4 lh-lg">
+                Submit Clearance Request
               </a>
             </form>
-            <p class="text-center mb-1 d-block fw-medium">By registering, you acknowledge and agree to the <a
-                class="text-dark" href="terms-and-conditions.html">HZSITD Terms of Use</a> and <a class="text-dark" href="privacy-policy.html">Data Protection Policy</a>.</p>
-            <p class="mb-0 fw-medium text-center">Already registered? <a class="text-dark" href="sign-in.html">Login to Staff Portal</a>
+            <p class="text-center mb-2 d-block fw-medium fs-3">By registering, you acknowledge adherence to <a
+                class="text-primary fw-bold" href="terms-and-conditions.html">HZSITD Terms of Use</a> and <a class="text-primary fw-bold" href="privacy-policy.html">Data Protection Policy</a>.</p>
+            <p class="mb-0 fw-medium text-center fs-3">Already registered? <a class="text-primary fw-bold" href="sign-in.html">Login to Staff Portal</a>
             </p>
           </div>
         </div>
