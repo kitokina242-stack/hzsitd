@@ -6,15 +6,13 @@ import Link from 'next/link';
 import Image from 'next/image';
 import { Lock, Mail, Eye, EyeOff, AlertCircle, ArrowRight, ArrowLeft, CheckCircle2, Sparkles } from 'lucide-react';
 import { useAppDispatch } from '@/store';
-import { setCredentials, switchPresetUser, PRESET_GOVERNMENT_USERS } from '@/modules/authmodule/features/authSlice';
-import { useLoginMutation, useLazyGetMeQuery } from '@/modules/authmodule/services/authApi';
-import { UserRole } from '@/types/auth';
+import { switchPresetUser, PRESET_GOVERNMENT_USERS } from '@/modules/authmodule/features/authSlice';
+import { useLoginMutation } from '@/modules/authmodule/services/authApi';
 
 export const LoginPage: React.FC = () => {
   const router = useRouter();
   const dispatch = useAppDispatch();
   const [loginApi, { isLoading }] = useLoginMutation();
-  const [triggerGetMe] = useLazyGetMeQuery();
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -33,75 +31,8 @@ export const LoginPage: React.FC = () => {
     }
 
     try {
-      const response = await loginApi({ email, password }).unwrap();
-
-      if (response.success && response.data?.access_token) {
-        const token = response.data.access_token;
-        const refreshToken = response.data.refresh_token;
-
-        // Fetch user profile from /auth/me
-        try {
-          const meRes = await triggerGetMe().unwrap();
-          if (meRes.success && meRes.data?.user) {
-            const u = meRes.data.user;
-            const primaryRoleAssignment = meRes.data.role_assignments?.[0];
-
-            let mappedRole: UserRole = 'Officer';
-            if (primaryRoleAssignment?.role_id === 1) mappedRole = 'System Admin';
-            else if (primaryRoleAssignment?.role_id === 2) mappedRole = 'Department Head';
-            else if (primaryRoleAssignment?.role_id === 3) mappedRole = 'Directory Lead';
-
-            dispatch(
-              setCredentials({
-                token,
-                refreshToken,
-                user: {
-                  id: u.user_id,
-                  user_id: u.user_id,
-                  employee_number: u.employee_number,
-                  first_name: u.first_name,
-                  last_name: u.last_name,
-                  full_name: `${u.first_name} ${u.last_name}`.trim(),
-                  username: u.email.split('@')[0],
-                  email: u.email,
-                  phone: u.phone,
-                  role: mappedRole,
-                  directory_id: primaryRoleAssignment?.directory_id || 1,
-                  position_title: primaryRoleAssignment?.role_name || `${mappedRole}`,
-                  account_status: u.account_status as any,
-                  role_assignments: meRes.data.role_assignments,
-                  permissions: meRes.data.permissions,
-                  avatar_url: '/assets/images/profile/user-1.jpg',
-                },
-              })
-            );
-          }
-        } catch {
-          // Graceful fallback user state with authenticated token
-          const isAdmin = email.toLowerCase().includes('admin');
-          dispatch(
-            setCredentials({
-              token,
-              refreshToken,
-              user: {
-                id: 1,
-                user_id: 1,
-                full_name: isAdmin ? 'System Administrator' : email.split('@')[0],
-                username: email.split('@')[0],
-                email,
-                role: isAdmin ? 'System Admin' : 'Officer',
-                position_title: isAdmin ? 'System Administrator' : 'Government Officer',
-                directory_id: 1,
-                directory_name: 'Executive Office',
-                account_status: 'active',
-                avatar_url: '/assets/images/profile/user-1.jpg',
-              },
-            })
-          );
-        }
-
-        router.push('/dashboard');
-      }
+      await loginApi({ email, password }).unwrap();
+      router.push('/dashboard');
     } catch (err: any) {
       console.warn('Backend login attempt returned error:', err);
       const errorCode = err?.data?.error?.code;
@@ -109,8 +40,10 @@ export const LoginPage: React.FC = () => {
 
       if (errorCode === 'ACCOUNT_NOT_ACTIVE') {
         setPendingNotice(true);
-      } else if (errorCode === 'INVALID_CREDENTIALS') {
+      } else if (errorCode === 'INVALID_CREDENTIALS' || err?.status === 401) {
         setErrorMessage('Invalid official email or password. Please verify your credentials and try again.');
+      } else if (err?.status === 'FETCH_ERROR') {
+        setErrorMessage('Cannot reach the government server. Please check your network connection.');
       } else {
         setErrorMessage(errorMsg || 'Unable to authenticate with government server. Check your network or credentials.');
       }

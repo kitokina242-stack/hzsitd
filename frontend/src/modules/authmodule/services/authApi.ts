@@ -1,4 +1,5 @@
 import { apiSlice } from '@/store/apiSlice';
+import { setCredentials, setUser, logout, type LoginUserPayload } from '@/modules/authmodule/features/authSlice';
 import { User, Directory, UserRole } from '@/types/auth';
 
 export interface LoginRequest {
@@ -13,6 +14,7 @@ export interface LoginResponse {
     refresh_token: string;
     token_type: string;
     expires_in: number;
+    user?: LoginUserPayload;
   };
 }
 
@@ -73,15 +75,74 @@ export interface ChangePasswordRequest {
   new_password: string;
 }
 
+const meToLoginUser = (me: MeResponse['data']): LoginUserPayload => {
+  const a = me.role_assignments?.[0];
+  return {
+    user_id: me.user.user_id,
+    first_name: me.user.first_name,
+    last_name: me.user.last_name,
+    email: me.user.email,
+    role_id: a?.role_id ?? null,
+    role_name: a?.role_name ?? null,
+    directory_id: a?.directory_id ?? null,
+    directory_name: a?.directory_name ?? null,
+  };
+};
+
 export const authApi = apiSlice.injectEndpoints({
   endpoints: (builder) => ({
     login: builder.mutation<LoginResponse, LoginRequest>({
-      query: (credentials) => ({
-        url: '/auth/login',
-        method: 'POST',
-        body: credentials,
-      }),
-      invalidatesTags: ['Users', 'Stats'],
+      async queryFn(credentials, api, _extraOptions, baseQuery) {
+        const res = await baseQuery({ url: '/auth/login', method: 'POST', body: credentials });
+        if (res.error) return { error: res.error as any };
+
+        const body = res.data as LoginResponse;
+        const { access_token, refresh_token } = body.data;
+
+        // Dispatch tokens BEFORE calling /auth/me so Authorization header is attached
+        api.dispatch(
+          setCredentials({
+            accessToken: access_token,
+            refreshToken: refresh_token,
+            user: body.data.user,
+          })
+        );
+
+        if (!body.data.user) {
+          const meRes = await baseQuery({ url: '/auth/me' });
+          if (meRes.error) {
+            api.dispatch(logout());
+            return {
+              error: {
+                status: 'CUSTOM_ERROR',
+                error: 'PROFILE_LOAD_FAILED',
+                data: { error: { message: 'Signed in, but your profile could not be loaded. Please try again.' } },
+              } as any,
+            };
+          }
+
+          const me = (meRes.data as MeResponse).data;
+          api.dispatch(
+            setCredentials({
+              accessToken: access_token,
+              refreshToken: refresh_token,
+              user: meToLoginUser(me),
+            })
+          );
+          api.dispatch(
+            setUser({
+              phone: me.user.phone,
+              employee_number: me.user.employee_number,
+              account_status: me.user.account_status as any,
+              role_assignments: me.role_assignments,
+              permissions: me.permissions,
+            })
+          );
+        }
+
+        return { data: body };
+      },
+      invalidatesTags: ['Users', 'Stats', 'Letters', 'Me'],
     }),
 
     register: builder.mutation<RegisterResponse, RegisterRequest>({
@@ -95,7 +156,38 @@ export const authApi = apiSlice.injectEndpoints({
 
     getMe: builder.query<MeResponse, void>({
       query: () => '/auth/me',
-      providesTags: ['Users'],
+      providesTags: ['Users', 'Me'],
+      async onQueryStarted(_, { dispatch, getState, queryFulfilled }) {
+        try {
+          const { data } = await queryFulfilled;
+          const me = data.data;
+          const { auth } = getState() as unknown as {
+            auth: { user: unknown; token: string | null; refreshToken: string | null };
+          };
+          if (!auth.user && auth.token) {
+            dispatch(
+              setCredentials({
+                accessToken: auth.token,
+                refreshToken: auth.refreshToken ?? undefined,
+                user: meToLoginUser(me),
+              })
+            );
+          }
+          dispatch(
+            setUser({
+              first_name: me.user.first_name,
+              last_name: me.user.last_name,
+              phone: me.user.phone,
+              employee_number: me.user.employee_number,
+              account_status: me.user.account_status as any,
+              role_assignments: me.role_assignments,
+              permissions: me.permissions,
+            })
+          );
+        } catch {
+          // Handled by baseQueryWithReauth
+        }
+      },
     }),
 
     updateMe: builder.mutation<{ success: boolean; data: any }, UpdateProfileRequest>({

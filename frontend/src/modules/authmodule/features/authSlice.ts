@@ -110,28 +110,118 @@ const initialState: AuthState = {
   activeDirectoryId: initialUser?.directory_id || 1
 };
 
+export interface LoginUserPayload {
+  user_id: number;
+  first_name: string;
+  last_name: string;
+  email: string;
+  role_id?: number | null;
+  role_name?: string | null;
+  directory_id?: number | null;
+  directory_name?: string | null;
+}
+
+const mapBackendRoleToUserRole = (roleId?: number | null, roleName?: string | null): UserRole => {
+  const lower = (roleName || '').toLowerCase();
+  if (roleId === 1 || lower.includes('admin')) return 'System Admin';
+  if (lower.includes('head')) return 'Department Head';
+  if (roleId === 2 || lower.includes('director') || lower.includes('lead')) return 'Directory Lead';
+  return 'Officer';
+};
+
+const normalizeUserPayload = (raw: User | LoginUserPayload): User => {
+  if ('username' in raw && 'full_name' in raw && 'role' in raw) {
+    return raw as User;
+  }
+  const u = raw as LoginUserPayload;
+  const role = mapBackendRoleToUserRole(u.role_id, u.role_name);
+  return {
+    id: u.user_id,
+    user_id: u.user_id,
+    first_name: u.first_name,
+    last_name: u.last_name,
+    full_name: `${u.first_name || ''} ${u.last_name || ''}`.trim() || u.email,
+    username: u.email.split('@')[0],
+    email: u.email,
+    role,
+    directory_id: u.directory_id ?? 1,
+    directory_name: u.directory_name ?? undefined,
+    position_title: u.role_name || role,
+    account_status: 'active',
+    avatar_url: '/assets/images/profile/user-1.jpg',
+  };
+};
+
 export const authSlice = createSlice({
   name: 'auth',
   initialState,
   reducers: {
     setCredentials: (
       state,
-      action: PayloadAction<{ user: User; token: string; refreshToken?: string }>
+      action: PayloadAction<{
+        user?: User | LoginUserPayload;
+        token?: string;
+        accessToken?: string;
+        refreshToken?: string;
+      }>
     ) => {
-      state.user = action.payload.user;
-      state.token = action.payload.token;
+      const accessToken = action.payload.accessToken ?? action.payload.token ?? state.token;
+      if (accessToken) {
+        state.token = accessToken;
+        if (typeof window !== 'undefined') {
+          localStorage.setItem('hzsitd_token', accessToken);
+        }
+      }
       if (action.payload.refreshToken) {
         state.refreshToken = action.payload.refreshToken;
-      }
-      state.activeRole = action.payload.user.role;
-      state.activeDirectoryId = action.payload.user.directory_id;
-      state.isAuthenticated = true;
-      if (typeof window !== 'undefined') {
-        localStorage.setItem('hzsitd_token', action.payload.token);
-        localStorage.setItem('hzsitd_user', JSON.stringify(action.payload.user));
-        if (action.payload.refreshToken) {
+        if (typeof window !== 'undefined') {
           localStorage.setItem('hzsitd_refresh_token', action.payload.refreshToken);
         }
+      }
+      if (action.payload.user) {
+        const normalized = normalizeUserPayload(action.payload.user);
+        state.user = normalized;
+        state.activeRole = normalized.role;
+        state.activeDirectoryId = normalized.directory_id || 1;
+        if (typeof window !== 'undefined') {
+          localStorage.setItem('hzsitd_user', JSON.stringify(normalized));
+        }
+      }
+      state.isAuthenticated = Boolean(state.token);
+    },
+    tokenRefreshed: (
+      state,
+      action: PayloadAction<{ accessToken: string; refreshToken?: string }>
+    ) => {
+      state.token = action.payload.accessToken;
+      state.isAuthenticated = true;
+      if (typeof window !== 'undefined') {
+        localStorage.setItem('hzsitd_token', action.payload.accessToken);
+      }
+      if (action.payload.refreshToken) {
+        state.refreshToken = action.payload.refreshToken;
+        if (typeof window !== 'undefined') {
+          localStorage.setItem('hzsitd_refresh_token', action.payload.refreshToken);
+        }
+      }
+    },
+    setUser: (state, action: PayloadAction<Partial<User>>) => {
+      if (!state.user) return;
+      state.user = { ...state.user, ...action.payload };
+      if (
+        action.payload.full_name === undefined &&
+        (action.payload.first_name || action.payload.last_name)
+      ) {
+        state.user.full_name = `${state.user.first_name || ''} ${state.user.last_name || ''}`.trim();
+      }
+      if (action.payload.role) {
+        state.activeRole = action.payload.role;
+      }
+      if (action.payload.directory_id) {
+        state.activeDirectoryId = action.payload.directory_id;
+      }
+      if (typeof window !== 'undefined') {
+        localStorage.setItem('hzsitd_user', JSON.stringify(state.user));
       }
     },
     updateUserProfile: (
@@ -176,6 +266,7 @@ export const authSlice = createSlice({
       state.token = null;
       state.refreshToken = null;
       state.isAuthenticated = false;
+      state.activeDirectoryId = undefined;
       if (typeof window !== 'undefined') {
         localStorage.removeItem('hzsitd_token');
         localStorage.removeItem('hzsitd_user');
@@ -187,6 +278,8 @@ export const authSlice = createSlice({
 
 export const {
   setCredentials,
+  tokenRefreshed,
+  setUser,
   updateUserProfile,
   setActiveDirectoryId,
   switchPresetUser,

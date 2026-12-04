@@ -1,102 +1,179 @@
 'use client';
 
 import React, { useState } from 'react';
-import { ShieldCheck, Plus, Search, ArrowLeft, Building2, CheckCircle2, Clock, X, Upload } from 'lucide-react';
-import { useGetStampsQuery, useCreateStampMutation, Stamp } from '@/modules/lettermodule/services/securityAssetsApi';
+import {
+  ShieldCheck,
+  Plus,
+  Search,
+  ArrowLeft,
+  Building2,
+  CheckCircle2,
+  Clock,
+  X,
+  Upload,
+  Pencil,
+  Trash2,
+  AlertCircle,
+  RefreshCw,
+} from 'lucide-react';
+import {
+  useGetStampsQuery,
+  useCreateStampMutation,
+  useUpdateStampMutation,
+  useDeleteStampMutation,
+  useUploadStampImageMutation,
+  Stamp,
+} from '@/modules/lettermodule/services/securityAssetsApi';
 import { useGetDirectoriesQuery } from '@/modules/authmodule/services/authApi';
+import { getApiError } from '@/modules/lettermodule/services/letters.api';
 
 interface StampsManagerProps {
   onBackToDashboard: () => void;
 }
 
-const DEFAULT_STAMPS: Stamp[] = [
-  {
-    stamp_id: 1,
-    stamp_name: 'Official Executive Department Seal',
-    stamp_image_url: '/seals/hzsitd-gold-seal.png',
-    directory_id: 1,
-    directory_name: 'Executive Office',
-    uploaded_by: 1,
-    is_active: true,
-    created_at: '2026-10-20T08:30:00.000Z',
-  },
-  {
-    stamp_id: 2,
-    stamp_name: 'Software Directorate Authentication Stamp',
-    stamp_image_url: '/seals/software-dir-seal.png',
-    directory_id: 2,
-    directory_name: 'Software Development & Standards',
-    uploaded_by: 2,
-    is_active: true,
-    created_at: '2026-10-21T09:15:00.000Z',
-  },
-  {
-    stamp_id: 3,
-    stamp_name: 'Infrastructure & Hardware Desk Verification Stamp',
-    stamp_image_url: '/seals/infra-desk-seal.png',
-    directory_id: 3,
-    directory_name: 'Infrastructure & Hardware',
-    uploaded_by: 3,
-    is_active: true,
-    created_at: '2026-10-22T11:00:00.000Z',
-  },
-];
+const PLACEHOLDER_IMAGE_URL = 'https://pending-upload.invalid/stamp';
 
 export const StampsManager: React.FC<StampsManagerProps> = ({ onBackToDashboard }) => {
-  const { data: remoteData, isLoading } = useGetStampsQuery();
+  const { data: remoteData, isLoading, isError, error, refetch } = useGetStampsQuery();
   const [createStampApi, { isLoading: isCreating }] = useCreateStampMutation();
+  const [updateStampApi, { isLoading: isUpdating }] = useUpdateStampMutation();
+  const [deleteStampApi] = useDeleteStampMutation();
+  const [uploadStampImageApi, { isLoading: isUploading }] = useUploadStampImageMutation();
   const { data: dirsData } = useGetDirectoriesQuery();
 
-  const [localStamps, setLocalStamps] = useState<Stamp[]>(DEFAULT_STAMPS);
   const [searchQuery, setSearchQuery] = useState('');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'inactive'>('all');
+
+  // Create / Edit modal state
   const [isModalOpen, setIsModalOpen] = useState(false);
-
-  // New stamp form
+  const [editingStamp, setEditingStamp] = useState<Stamp | null>(null);
   const [name, setName] = useState('');
-  const [directoryId, setDirectoryId] = useState<number>(1);
-  const [imageUrl, setImageUrl] = useState('');
+  const [directoryId, setDirectoryId] = useState<number | ''>('');
+  const [isActive, setIsActive] = useState(true);
+  const [imageFile, setImageFile] = useState<File | null>(null);
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [createdId, setCreatedId] = useState<number | null>(null);
+  const [modalError, setModalError] = useState('');
+  const [actionFeedback, setActionFeedback] = useState('');
 
-  const stampsList: Stamp[] =
-    remoteData?.data && remoteData.data.length > 0 ? remoteData.data : localStamps;
+  const directories = dirsData?.directories || [];
+  const stampsList: Stamp[] = remoteData?.data || [];
 
-  const filtered = stampsList.filter(
-    (s) =>
-      s.stamp_name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      (s.directory_name && s.directory_name.toLowerCase().includes(searchQuery.toLowerCase()))
-  );
+  const getDirName = (dirId: number | null | undefined, fallback?: string) => {
+    if (dirId == null) return 'Global Department Seal';
+    const match = directories.find((d) => Number(d.id ?? d.directory_id) === Number(dirId));
+    return match?.name || fallback || `Directory #${dirId}`;
+  };
 
-  const handleCreate = async (e: React.FormEvent) => {
+  const filtered = stampsList.filter((s) => {
+    if (statusFilter === 'active' && !s.is_active) return false;
+    if (statusFilter === 'inactive' && s.is_active) return false;
+    const q = searchQuery.toLowerCase();
+    const dName = getDirName(s.directory_id, s.directory_name).toLowerCase();
+    return s.stamp_name.toLowerCase().includes(q) || dName.includes(q);
+  });
+
+  const openCreateModal = () => {
+    setEditingStamp(null);
+    setName('');
+    setDirectoryId('');
+    setIsActive(true);
+    setImageFile(null);
+    setPreviewUrl(null);
+    setCreatedId(null);
+    setModalError('');
+    setIsModalOpen(true);
+  };
+
+  const openEditModal = (stamp: Stamp) => {
+    setEditingStamp(stamp);
+    setName(stamp.stamp_name);
+    setDirectoryId(stamp.directory_id ?? '');
+    setIsActive(stamp.is_active);
+    setImageFile(null);
+    setPreviewUrl(stamp.stamp_image_url || null);
+    setCreatedId(stamp.stamp_id);
+    setModalError('');
+    setIsModalOpen(true);
+  };
+
+  const handleFileChange = (file: File | null) => {
+    setImageFile(file);
+    if (file) {
+      setPreviewUrl(URL.createObjectURL(file));
+    } else if (editingStamp?.stamp_image_url) {
+      setPreviewUrl(editingStamp.stamp_image_url);
+    } else {
+      setPreviewUrl(null);
+    }
+  };
+
+  const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!name.trim()) return;
+    setModalError('');
 
-    try {
-      await createStampApi({
-        stamp_name: name.trim(),
-        directory_id: directoryId,
-        stamp_image_url: imageUrl.trim() || undefined,
-        is_active: true,
-      }).unwrap();
-    } catch {
-      // Local fallback
-      const dirName =
-        dirsData?.directories?.find((d) => d.id === directoryId)?.name || 'Executive Directorate';
-      const newStamp: Stamp = {
-        stamp_id: Date.now(),
-        stamp_name: name.trim(),
-        stamp_image_url: imageUrl.trim() || '/seals/default-seal.png',
-        directory_id: directoryId,
-        directory_name: dirName,
-        uploaded_by: 1,
-        is_active: true,
-        created_at: new Date().toISOString(),
-      };
-      setLocalStamps((prev) => [newStamp, ...prev]);
+    if (!name.trim()) {
+      setModalError('Stamp name is required.');
+      return;
+    }
+    if (!editingStamp && !imageFile && createdId === null) {
+      setModalError('Please choose a stamp PNG/JPEG image file to upload.');
+      return;
     }
 
-    setName('');
-    setImageUrl('');
-    setIsModalOpen(false);
+    let targetId = editingStamp?.stamp_id ?? createdId;
+
+    try {
+      if (editingStamp) {
+        await updateStampApi({
+          stamp_id: editingStamp.stamp_id,
+          body: {
+            stamp_name: name.trim(),
+            directory_id: directoryId === '' ? null : Number(directoryId),
+            is_active: isActive,
+          },
+        }).unwrap();
+      } else if (targetId === null) {
+        const res = await createStampApi({
+          stamp_name: name.trim(),
+          stamp_image_url: PLACEHOLDER_IMAGE_URL,
+          directory_id: directoryId === '' ? undefined : Number(directoryId),
+          is_active: isActive,
+        }).unwrap();
+        targetId = res.data.stamp_id;
+        setCreatedId(targetId);
+      }
+
+      if (imageFile && targetId !== null) {
+        await uploadStampImageApi({ stamp_id: targetId, file: imageFile }).unwrap();
+      }
+
+      setIsModalOpen(false);
+    } catch (err) {
+      const apiErr = getApiError(err);
+      if (targetId !== null && !editingStamp && imageFile) {
+        setModalError(
+          `Stamp record created, but image upload failed: ${apiErr.message}. Select an image and retry.`
+        );
+      } else {
+        setModalError(apiErr.message);
+      }
+    }
   };
+
+  const handleDeactivate = async (stamp: Stamp) => {
+    if (!confirm(`Deactivate stamp "${stamp.stamp_name}"? Existing letters keep it, but it cannot be used on new letters.`)) {
+      return;
+    }
+    setActionFeedback('');
+    try {
+      await deleteStampApi(stamp.stamp_id).unwrap();
+    } catch (err) {
+      setActionFeedback(getApiError(err).message);
+    }
+  };
+
+  const busy = isCreating || isUpdating || isUploading;
 
   return (
     <div className="space-y-6 animate-fade-in font-sans">
@@ -106,7 +183,7 @@ export const StampsManager: React.FC<StampsManagerProps> = ({ onBackToDashboard 
           <button
             type="button"
             onClick={onBackToDashboard}
-            className="inline-flex items-center gap-1.5 text-xs text-slate-500 hover:text-slate-800 font-semibold mb-2 transition"
+            className="inline-flex items-center gap-1.5 text-xs text-slate-500 hover:text-slate-800 font-semibold mb-2 transition cursor-pointer"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
             <span>Back to Dashboard Overview</span>
@@ -116,17 +193,17 @@ export const StampsManager: React.FC<StampsManagerProps> = ({ onBackToDashboard 
             <span>Official Stamps &amp; Departmental Seals</span>
           </h1>
           <p className="text-xs text-slate-500 mt-1">
-            Manage authenticated zonal stamps, directorate seals, and cryptographic emblems.
+            Manage live server-hosted zonal stamps, directorate seals, and emblem images.
           </p>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-3 flex-wrap">
           <span className="text-xs font-bold px-3 py-1.5 rounded-xl bg-emerald-50 text-emerald-800 border border-emerald-200">
-            {stampsList.length} Authenticated Seals
+            {stampsList.filter((s) => s.is_active).length} Active Seals
           </span>
           <button
             type="button"
-            onClick={() => setIsModalOpen(true)}
+            onClick={openCreateModal}
             className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 transition shadow-sm cursor-pointer"
           >
             <Plus className="w-4 h-4" />
@@ -135,8 +212,8 @@ export const StampsManager: React.FC<StampsManagerProps> = ({ onBackToDashboard 
         </div>
       </div>
 
-      {/* Search Bar */}
-      <div className="flex items-center justify-between gap-4 bg-white p-4 rounded-2xl border border-slate-200 shadow-sm">
+      {/* Filters */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-4 rounded-2xl border border-slate-200 shadow-sm">
         <div className="relative w-full sm:w-80">
           <Search className="w-4 h-4 absolute left-3 top-2.5 text-slate-400" />
           <input
@@ -147,73 +224,180 @@ export const StampsManager: React.FC<StampsManagerProps> = ({ onBackToDashboard 
             className="w-full pl-9 pr-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500"
           />
         </div>
+
+        <div className="flex items-center gap-2">
+          {(['all', 'active', 'inactive'] as const).map((status) => (
+            <button
+              key={status}
+              type="button"
+              onClick={() => setStatusFilter(status)}
+              className={`px-3 py-1.5 rounded-xl text-xs font-semibold capitalize transition cursor-pointer ${
+                statusFilter === status
+                  ? 'bg-emerald-700 text-white'
+                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+              }`}
+            >
+              {status}
+            </button>
+          ))}
+        </div>
       </div>
 
-      {/* Stamps Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-        {filtered.map((stamp) => (
-          <div
-            key={stamp.stamp_id}
-            className="p-5 bg-white rounded-2xl border border-slate-200 shadow-xs flex flex-col justify-between hover:border-emerald-300 transition"
-          >
-            <div className="space-y-3">
-              <div className="flex items-start justify-between gap-2">
-                <div className="w-12 h-12 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center justify-center text-emerald-700 flex-shrink-0">
-                  <ShieldCheck className="w-6 h-6" />
-                </div>
-                <span className="text-[11px] font-bold px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800">
-                  Active Seal
-                </span>
-              </div>
-              <div>
-                <h3 className="text-sm font-bold text-slate-900 leading-snug">{stamp.stamp_name}</h3>
-                <p className="text-xs text-slate-500 mt-1 flex items-center gap-1.5">
-                  <Building2 className="w-3.5 h-3.5 text-slate-400" />
-                  <span>{stamp.directory_name || `Directory #${stamp.directory_id}`}</span>
-                </p>
-              </div>
-            </div>
+      {actionFeedback && (
+        <div className="flex items-center gap-2 p-4 rounded-2xl bg-rose-50 border border-rose-200 text-xs text-rose-700 font-medium">
+          <AlertCircle className="w-4 h-4 shrink-0" />
+          <span>{actionFeedback}</span>
+        </div>
+      )}
 
-            <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-400">
-              <span className="flex items-center gap-1">
-                <Clock className="w-3.5 h-3.5" />
-                <span>ID: #{stamp.stamp_id}</span>
-              </span>
-              <span className="text-emerald-600 font-semibold flex items-center gap-1">
-                <CheckCircle2 className="w-3.5 h-3.5" />
-                <span>Verified</span>
-              </span>
-            </div>
+      {isError && (
+        <div className="flex items-center justify-between p-4 rounded-2xl bg-rose-50 border border-rose-200 text-xs text-rose-700">
+          <div className="flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 shrink-0" />
+            <span>Could not load stamps from backend: {getApiError(error).message}</span>
           </div>
-        ))}
-      </div>
+          <button
+            type="button"
+            onClick={() => refetch()}
+            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-white border border-rose-200 text-rose-700 font-bold hover:bg-rose-100 cursor-pointer"
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
+            <span>Retry</span>
+          </button>
+        </div>
+      )}
 
-      {/* Register Stamp Modal */}
+      {/* Grid */}
+      {isLoading ? (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+          {[0, 1, 2].map((i) => (
+            <div key={i} className="h-52 rounded-2xl bg-white border border-slate-200 p-5 animate-pulse space-y-3">
+              <div className="w-16 h-16 rounded-xl bg-slate-200" />
+              <div className="h-4 w-2/3 bg-slate-200 rounded" />
+              <div className="h-3 w-1/2 bg-slate-100 rounded" />
+            </div>
+          ))}
+        </div>
+      ) : filtered.length === 0 ? (
+        <div className="p-12 text-center bg-white rounded-2xl border border-slate-200 space-y-2">
+          <ShieldCheck className="w-10 h-10 text-slate-300 mx-auto" />
+          <p className="text-sm font-bold text-slate-700">No stamps found</p>
+          <p className="text-xs text-slate-500">
+            {stampsList.length === 0
+              ? 'Register your first departmental stamp image to use on official letters.'
+              : 'No stamps match your current search or filter.'}
+          </p>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+          {filtered.map((stamp) => (
+            <div
+              key={stamp.stamp_id}
+              className="p-5 bg-white rounded-2xl border border-slate-200 shadow-xs flex flex-col justify-between hover:border-emerald-300 transition"
+            >
+              <div className="space-y-3">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="w-20 h-20 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-center overflow-hidden p-1.5 flex-shrink-0">
+                    {stamp.stamp_image_url && !stamp.stamp_image_url.includes('pending-upload.invalid') ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        src={stamp.stamp_image_url}
+                        alt={stamp.stamp_name}
+                        className="w-full h-full object-contain"
+                      />
+                    ) : (
+                      <ShieldCheck className="w-8 h-8 text-emerald-600" />
+                    )}
+                  </div>
+                  <span
+                    className={`text-[11px] font-bold px-2.5 py-1 rounded-full ${
+                      stamp.is_active
+                        ? 'bg-emerald-100 text-emerald-800'
+                        : 'bg-slate-100 text-slate-500'
+                    }`}
+                  >
+                    {stamp.is_active ? 'Active Seal' : 'Inactive'}
+                  </span>
+                </div>
+
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900 leading-snug">
+                    {stamp.stamp_name}
+                  </h3>
+                  <p className="text-xs text-slate-500 mt-1 flex items-center gap-1.5">
+                    <Building2 className="w-3.5 h-3.5 text-slate-400" />
+                    <span>{getDirName(stamp.directory_id, stamp.directory_name)}</span>
+                  </p>
+                </div>
+              </div>
+
+              <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-400">
+                <span className="flex items-center gap-1">
+                  <Clock className="w-3.5 h-3.5" />
+                  <span>ID: #{stamp.stamp_id}</span>
+                </span>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => openEditModal(stamp)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 text-slate-700 font-semibold hover:bg-slate-50 transition cursor-pointer"
+                  >
+                    <Pencil className="w-3 h-3" />
+                    <span>Edit / Image</span>
+                  </button>
+                  {stamp.is_active && (
+                    <button
+                      type="button"
+                      onClick={() => handleDeactivate(stamp)}
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-rose-600 hover:bg-rose-50 font-semibold transition cursor-pointer"
+                      title="Deactivate stamp"
+                    >
+                      <Trash2 className="w-3 h-3" />
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* Create / Edit Stamp Modal */}
       {isModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
-          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-200 animate-in fade-in zoom-in-95">
+          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-200">
             <div className="flex items-center justify-between pb-4 border-b border-slate-100">
               <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
                 <ShieldCheck className="w-5 h-5 text-emerald-600" />
-                <span>Register Official Stamp / Seal</span>
+                <span>{editingStamp ? 'Edit Stamp & Seal Image' : 'Register Official Stamp / Seal'}</span>
               </h3>
               <button
                 type="button"
                 onClick={() => setIsModalOpen(false)}
-                className="text-slate-400 hover:text-slate-600"
+                className="text-slate-400 hover:text-slate-600 cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <form onSubmit={handleCreate} className="mt-4 space-y-4">
+            <form onSubmit={handleSave} className="mt-4 space-y-4">
+              {modalError && (
+                <div className="flex items-start gap-2 rounded-xl bg-rose-50 border border-rose-200 p-3 text-xs text-rose-700">
+                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                  <span>{modalError}</span>
+                </div>
+              )}
+
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Stamp Name *</label>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Stamp Name *
+                </label>
                 <input
                   type="text"
                   required
-                  placeholder="e.g. Planning & Strategy Official Seal"
+                  placeholder="e.g. Executive Department Seal"
                   value={name}
+                  disabled={!editingStamp && createdId !== null}
                   onChange={(e) => setName(e.target.value)}
                   className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-emerald-500 focus:outline-none"
                 />
@@ -221,54 +405,83 @@ export const StampsManager: React.FC<StampsManagerProps> = ({ onBackToDashboard 
 
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Owning Directorate *
+                  Directorate Scope
                 </label>
                 <select
                   value={directoryId}
-                  onChange={(e) => setDirectoryId(Number(e.target.value))}
+                  disabled={!editingStamp && createdId !== null}
+                  onChange={(e) => setDirectoryId(e.target.value === '' ? '' : Number(e.target.value))}
                   className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-emerald-500 focus:outline-none"
                 >
-                  {dirsData?.directories?.map((d) => (
+                  <option value="">Default / Global</option>
+                  {directories.map((d) => (
                     <option key={d.id} value={d.id}>
                       {d.name} ({d.code})
                     </option>
-                  )) || (
-                    <>
-                      <option value={1}>Executive Office</option>
-                      <option value={2}>Software Development &amp; Standards</option>
-                      <option value={3}>Infrastructure &amp; Hardware</option>
-                    </>
-                  )}
+                  ))}
                 </select>
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Stamp Graphic URL / Path
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                  Stamp Image File (PNG / JPEG / WebP) {!editingStamp && '*'}
                 </label>
-                <input
-                  type="text"
-                  placeholder="e.g. /seals/planning-seal.png"
-                  value={imageUrl}
-                  onChange={(e) => setImageUrl(e.target.value)}
-                  className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-emerald-500 focus:outline-none"
-                />
+                <label className="flex items-center gap-3 p-3 rounded-xl border-2 border-dashed border-slate-200 bg-slate-50 hover:border-emerald-500 cursor-pointer transition">
+                  <div className="w-14 h-14 rounded-lg bg-white border border-slate-200 flex items-center justify-center overflow-hidden shrink-0">
+                    {previewUrl && !previewUrl.includes('pending-upload.invalid') ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={previewUrl} alt="Stamp preview" className="w-full h-full object-contain" />
+                    ) : (
+                      <Upload className="w-5 h-5 text-slate-400" />
+                    )}
+                  </div>
+                  <div className="min-w-0 flex-1 text-xs">
+                    <div className="font-semibold text-slate-800 truncate">
+                      {imageFile ? imageFile.name : 'Choose stamp image from computer'}
+                    </div>
+                    <div className="text-[11px] text-slate-500 mt-0.5">
+                      Transparent PNG recommended · Max 5 MB
+                    </div>
+                  </div>
+                  <input
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp"
+                    className="sr-only"
+                    onChange={(e) => handleFileChange(e.target.files?.[0] ?? null)}
+                  />
+                </label>
               </div>
+
+              <label className="flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={isActive}
+                  onChange={(e) => setIsActive(e.target.checked)}
+                  className="rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
+                />
+                <span>Active (available for selection on new letters)</span>
+              </label>
 
               <div className="flex items-center justify-end gap-3 pt-3 border-t border-slate-100">
                 <button
                   type="button"
                   onClick={() => setIsModalOpen(false)}
-                  className="px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 rounded-xl transition"
+                  className="px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 rounded-xl transition cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  disabled={isCreating}
-                  className="px-4 py-2 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl transition shadow-sm"
+                  disabled={busy}
+                  className="px-4 py-2 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl transition shadow-sm disabled:opacity-60 cursor-pointer"
                 >
-                  {isCreating ? 'Registering...' : 'Register Seal'}
+                  {busy
+                    ? 'Saving & Uploading…'
+                    : createdId && !editingStamp
+                    ? 'Retry Image Upload'
+                    : editingStamp
+                    ? 'Save Changes'
+                    : 'Register Seal'}
                 </button>
               </div>
             </form>

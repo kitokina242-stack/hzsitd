@@ -1,96 +1,158 @@
 'use client';
 
 import React, { useState } from 'react';
-import { Key, Plus, Search, ArrowLeft, CheckCircle2, Clock, X, Shield, FileCheck } from 'lucide-react';
-import { useGetSignaturesQuery, useCreateSignatureMutation, Signature } from '@/modules/lettermodule/services/securityAssetsApi';
+import {
+  Key,
+  Plus,
+  Search,
+  ArrowLeft,
+  Clock,
+  X,
+  Shield,
+  Upload,
+  AlertCircle,
+  RefreshCw,
+  Power,
+} from 'lucide-react';
+import {
+  useGetSignaturesQuery,
+  useCreateSignatureMutation,
+  useUpdateSignatureMutation,
+  useUploadSignatureImageMutation,
+  Signature,
+} from '@/modules/lettermodule/services/securityAssetsApi';
+import { getApiError } from '@/modules/lettermodule/services/letters.api';
 
 interface SignaturesManagerProps {
   onBackToDashboard: () => void;
 }
 
-const DEFAULT_SIGNATURES: Signature[] = [
-  {
-    signature_id: 1,
-    signed_by: 1,
-    signer_name: 'Dr. Bezabih Alemu',
-    signature_type: 'digital_certificate',
-    signature_reference: 'SIG-EXEC-9941-RSA4096',
-    signature_image_url: '/signatures/bezabih-sig.png',
-    signed_at: '2026-10-20T08:30:00.000Z',
-    is_active: true,
-  },
-  {
-    signature_id: 2,
-    signed_by: 2,
-    signer_name: 'Eng. Yohannes Haile',
-    signature_type: 'handwritten_image',
-    signature_reference: 'SIG-DIR-8812-STROKE',
-    signature_image_url: '/signatures/yohannes-sig.png',
-    signed_at: '2026-10-21T09:15:00.000Z',
-    is_active: true,
-  },
-  {
-    signature_id: 3,
-    signed_by: 4,
-    signer_name: 'Almaz Tesfaye',
-    signature_type: 'digital_certificate',
-    signature_reference: 'SIG-OFF-7721-ECDSA',
-    signature_image_url: '/signatures/almaz-sig.png',
-    signed_at: '2026-10-22T11:00:00.000Z',
-    is_active: true,
-  },
-];
+const SIGNATURE_TYPE_LABELS: Record<string, string> = {
+  digital_certificate: 'PKI Digital Certificate',
+  handwritten_image: 'Handwritten Signature Image',
+  typed: 'Typed Signature',
+};
 
 export const SignaturesManager: React.FC<SignaturesManagerProps> = ({ onBackToDashboard }) => {
-  const { data: remoteData, isLoading } = useGetSignaturesQuery();
+  const { data: remoteData, isLoading, isError, error, refetch } = useGetSignaturesQuery();
   const [createSignatureApi, { isLoading: isCreating }] = useCreateSignatureMutation();
+  const [updateSignatureApi] = useUpdateSignatureMutation();
+  const [uploadImageApi, { isLoading: isUploading }] = useUploadSignatureImageMutation();
 
-  const [localSigs, setLocalSigs] = useState<Signature[]>(DEFAULT_SIGNATURES);
   const [searchQuery, setSearchQuery] = useState('');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'inactive'>('all');
+
+  // Create / Upload modal
   const [isModalOpen, setIsModalOpen] = useState(false);
-
-  // Form state
-  const [sigType, setSigType] = useState<'digital_certificate' | 'handwritten_image'>('digital_certificate');
+  const [uploadingFor, setUploadingFor] = useState<Signature | null>(null);
+  const [sigType, setSigType] = useState<'handwritten_image' | 'digital_certificate' | 'typed'>('handwritten_image');
   const [reference, setReference] = useState('');
-  const [imageUrl, setImageUrl] = useState('');
+  const [imageFile, setImageFile] = useState<File | null>(null);
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [createdId, setCreatedId] = useState<number | null>(null);
+  const [modalError, setModalError] = useState('');
+  const [actionError, setActionError] = useState('');
 
-  const sigsList: Signature[] =
-    remoteData?.data && remoteData.data.length > 0 ? remoteData.data : localSigs;
+  const sigsList: Signature[] = remoteData?.data || [];
 
-  const filtered = sigsList.filter(
-    (s) =>
-      s.signature_reference.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      (s.signer_name && s.signer_name.toLowerCase().includes(searchQuery.toLowerCase()))
-  );
+  const filtered = sigsList.filter((s) => {
+    if (statusFilter === 'active' && !s.is_active) return false;
+    if (statusFilter === 'inactive' && s.is_active) return false;
+    const q = searchQuery.toLowerCase();
+    return (
+      (s.signature_reference || '').toLowerCase().includes(q) ||
+      (s.signer_name || '').toLowerCase().includes(q) ||
+      (s.signature_type || '').toLowerCase().includes(q)
+    );
+  });
 
-  const handleCreate = async (e: React.FormEvent) => {
+  const openCreateModal = () => {
+    setUploadingFor(null);
+    setSigType('handwritten_image');
+    setReference('');
+    setImageFile(null);
+    setPreviewUrl(null);
+    setCreatedId(null);
+    setModalError('');
+    setIsModalOpen(true);
+  };
+
+  const openUploadModal = (sig: Signature) => {
+    setUploadingFor(sig);
+    setImageFile(null);
+    setPreviewUrl(sig.signature_image_url || null);
+    setCreatedId(sig.signature_id);
+    setModalError('');
+    setIsModalOpen(true);
+  };
+
+  const handleFileChange = (file: File | null) => {
+    setImageFile(file);
+    if (file) setPreviewUrl(URL.createObjectURL(file));
+    else setPreviewUrl(uploadingFor?.signature_image_url || null);
+  };
+
+  const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!reference.trim()) return;
+    setModalError('');
 
-    try {
-      await createSignatureApi({
-        signature_type: sigType,
-        signature_reference: reference.trim(),
-        signature_image_url: imageUrl.trim() || undefined,
-      }).unwrap();
-    } catch {
-      const newSig: Signature = {
-        signature_id: Date.now(),
-        signed_by: 1,
-        signer_name: 'Current Authenticated User',
-        signature_type: sigType,
-        signature_reference: reference.trim(),
-        signature_image_url: imageUrl.trim() || '/signatures/default-sig.png',
-        signed_at: new Date().toISOString(),
-        is_active: true,
-      };
-      setLocalSigs((prev) => [newSig, ...prev]);
+    if (uploadingFor) {
+      if (!imageFile) {
+        setModalError('Please choose a signature image file.');
+        return;
+      }
+      try {
+        await uploadImageApi({ signature_id: uploadingFor.signature_id, file: imageFile }).unwrap();
+        setIsModalOpen(false);
+      } catch (err) {
+        setModalError(getApiError(err).message);
+      }
+      return;
     }
 
-    setReference('');
-    setImageUrl('');
-    setIsModalOpen(false);
+    if (reference.length > 500) {
+      setModalError('Reference code must be 500 characters or fewer.');
+      return;
+    }
+
+    let id = createdId;
+    try {
+      if (id === null) {
+        const res = await createSignatureApi({
+          signature_type: sigType,
+          signature_reference: reference.trim() || null,
+        }).unwrap();
+        id = res.data.signature_id;
+        setCreatedId(id);
+      }
+
+      if (imageFile && id !== null) {
+        await uploadImageApi({ signature_id: id, file: imageFile }).unwrap();
+      }
+      setIsModalOpen(false);
+    } catch (err) {
+      const msg = getApiError(err).message;
+      if (id !== null && imageFile) {
+        setModalError(`Signature registered, but image upload failed: ${msg}. Try again.`);
+      } else {
+        setModalError(msg);
+      }
+    }
   };
+
+  const handleToggleActive = async (sig: Signature) => {
+    setActionError('');
+    try {
+      await updateSignatureApi({
+        signature_id: sig.signature_id,
+        is_active: !sig.is_active,
+      }).unwrap();
+    } catch (err) {
+      setActionError(getApiError(err).message);
+    }
+  };
+
+  const busy = isCreating || isUploading;
 
   return (
     <div className="space-y-6 animate-fade-in font-sans">
@@ -100,7 +162,7 @@ export const SignaturesManager: React.FC<SignaturesManagerProps> = ({ onBackToDa
           <button
             type="button"
             onClick={onBackToDashboard}
-            className="inline-flex items-center gap-1.5 text-xs text-slate-500 hover:text-slate-800 font-semibold mb-2 transition"
+            className="inline-flex items-center gap-1.5 text-xs text-slate-500 hover:text-slate-800 font-semibold mb-2 transition cursor-pointer"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
             <span>Back to Dashboard Overview</span>
@@ -110,153 +172,298 @@ export const SignaturesManager: React.FC<SignaturesManagerProps> = ({ onBackToDa
             <span>Signatures &amp; Cryptographic Keys</span>
           </h1>
           <p className="text-xs text-slate-500 mt-1">
-            Manage authenticated officer signatures, digital certificates, and endorsement tokens.
+            Manage authenticated officer signature strokes, certificates, and uploaded signature images.
           </p>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-3 flex-wrap">
           <span className="text-xs font-bold px-3 py-1.5 rounded-xl bg-purple-50 text-purple-800 border border-purple-200">
-            {sigsList.length} Registered Signatures
+            {sigsList.filter((s) => s.is_active).length} Active Signatures
           </span>
           <button
             type="button"
-            onClick={() => setIsModalOpen(true)}
+            onClick={openCreateModal}
             className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold text-white bg-purple-600 hover:bg-purple-700 transition shadow-sm cursor-pointer"
           >
             <Plus className="w-4 h-4" />
-            <span>Register New Signature</span>
+            <span>Register Signature</span>
           </button>
         </div>
       </div>
 
-      {/* Search Bar */}
-      <div className="flex items-center justify-between gap-4 bg-white p-4 rounded-2xl border border-slate-200 shadow-sm">
+      {/* Filters */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-4 rounded-2xl border border-slate-200 shadow-sm">
         <div className="relative w-full sm:w-80">
           <Search className="w-4 h-4 absolute left-3 top-2.5 text-slate-400" />
           <input
             type="text"
-            placeholder="Search signatures by reference or signer..."
+            placeholder="Search by reference code or type..."
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             className="w-full pl-9 pr-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-purple-500"
           />
         </div>
+
+        <div className="flex items-center gap-2">
+          {(['all', 'active', 'inactive'] as const).map((status) => (
+            <button
+              key={status}
+              type="button"
+              onClick={() => setStatusFilter(status)}
+              className={`px-3 py-1.5 rounded-xl text-xs font-semibold capitalize transition cursor-pointer ${
+                statusFilter === status
+                  ? 'bg-purple-700 text-white'
+                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+              }`}
+            >
+              {status}
+            </button>
+          ))}
+        </div>
       </div>
 
-      {/* Signatures Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-        {filtered.map((sig) => (
-          <div
-            key={sig.signature_id}
-            className="p-5 bg-white rounded-2xl border border-slate-200 shadow-xs flex flex-col justify-between hover:border-purple-300 transition"
-          >
-            <div className="space-y-3">
-              <div className="flex items-start justify-between gap-2">
-                <div className="w-12 h-12 rounded-xl bg-purple-50 border border-purple-200 flex items-center justify-center text-purple-700 flex-shrink-0">
-                  <Key className="w-6 h-6" />
-                </div>
-                <span className="text-[10px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-full bg-purple-100 text-purple-800">
-                  {sig.signature_type === 'digital_certificate' ? 'PKI Certificate' : 'Handwritten'}
-                </span>
-              </div>
-              <div>
-                <h3 className="text-sm font-bold text-slate-900 leading-snug">
-                  {sig.signer_name || `Officer #${sig.signed_by}`}
-                </h3>
-                <p className="text-xs text-slate-500 mt-1 font-mono truncate">
-                  {sig.signature_reference}
-                </p>
-              </div>
-            </div>
+      {actionError && (
+        <div className="flex items-center gap-2 p-4 rounded-2xl bg-rose-50 border border-rose-200 text-xs text-rose-700 font-medium">
+          <AlertCircle className="w-4 h-4 shrink-0" />
+          <span>{actionError}</span>
+        </div>
+      )}
 
-            <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-400">
-              <span className="flex items-center gap-1">
-                <Clock className="w-3.5 h-3.5" />
-                <span>ID: #{sig.signature_id}</span>
-              </span>
-              <span className="text-purple-600 font-semibold flex items-center gap-1">
-                <Shield className="w-3.5 h-3.5" />
-                <span>Active &amp; Bound</span>
-              </span>
-            </div>
+      {isError && (
+        <div className="flex items-center justify-between p-4 rounded-2xl bg-rose-50 border border-rose-200 text-xs text-rose-700">
+          <div className="flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 shrink-0" />
+            <span>Could not load signatures from backend: {getApiError(error).message}</span>
           </div>
-        ))}
-      </div>
+          <button
+            type="button"
+            onClick={() => refetch()}
+            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-white border border-rose-200 text-rose-700 font-bold hover:bg-rose-100 cursor-pointer"
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
+            <span>Retry</span>
+          </button>
+        </div>
+      )}
 
-      {/* Register Signature Modal */}
+      {/* Grid */}
+      {isLoading ? (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+          {[0, 1, 2].map((i) => (
+            <div key={i} className="h-52 rounded-2xl bg-white border border-slate-200 p-5 animate-pulse space-y-3">
+              <div className="h-16 w-full rounded-xl bg-slate-200" />
+              <div className="h-4 w-2/3 bg-slate-200 rounded" />
+              <div className="h-3 w-1/2 bg-slate-100 rounded" />
+            </div>
+          ))}
+        </div>
+      ) : filtered.length === 0 ? (
+        <div className="p-12 text-center bg-white rounded-2xl border border-slate-200 space-y-2">
+          <Key className="w-10 h-10 text-slate-300 mx-auto" />
+          <p className="text-sm font-bold text-slate-700">No signatures found</p>
+          <p className="text-xs text-slate-500">
+            Register your official signature to sign outgoing correspondence.
+          </p>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+          {filtered.map((sig) => (
+            <div
+              key={sig.signature_id}
+              className="p-5 bg-white rounded-2xl border border-slate-200 shadow-xs flex flex-col justify-between hover:border-purple-300 transition"
+            >
+              <div className="space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[10px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-full bg-purple-100 text-purple-800">
+                    {SIGNATURE_TYPE_LABELS[sig.signature_type] || sig.signature_type}
+                  </span>
+                  <span
+                    className={`text-[10px] font-bold px-2.5 py-1 rounded-full ${
+                      sig.is_active
+                        ? 'bg-emerald-100 text-emerald-800'
+                        : 'bg-slate-100 text-slate-500'
+                    }`}
+                  >
+                    {sig.is_active ? 'Active' : 'Inactive'}
+                  </span>
+                </div>
+
+                {/* Real Signature Image Box */}
+                <div className="h-24 w-full rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-center p-2 overflow-hidden">
+                  {sig.signature_image_url ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={sig.signature_image_url}
+                      alt={sig.signature_reference || `Signature #${sig.signature_id}`}
+                      className="max-h-full max-w-full object-contain"
+                    />
+                  ) : (
+                    <div className="flex items-center gap-1.5 text-xs text-slate-400">
+                      <Key className="w-4 h-4" />
+                      <span>No signature image uploaded</span>
+                    </div>
+                  )}
+                </div>
+
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900 leading-snug font-mono truncate">
+                    {sig.signature_reference || `Signature #${sig.signature_id}`}
+                  </h3>
+                  <p className="text-[11px] text-slate-500 mt-0.5">
+                    {sig.signer_name || `Officer User #${sig.signed_by}`}
+                  </p>
+                </div>
+              </div>
+
+              <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-400">
+                <span className="flex items-center gap-1">
+                  <Clock className="w-3.5 h-3.5" />
+                  <span>ID: #{sig.signature_id}</span>
+                </span>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => openUploadModal(sig)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 text-slate-700 font-semibold hover:bg-slate-50 transition cursor-pointer"
+                  >
+                    <Upload className="w-3 h-3" />
+                    <span>{sig.signature_image_url ? 'Replace Image' : 'Upload Image'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleToggleActive(sig)}
+                    className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg font-semibold transition cursor-pointer ${
+                      sig.is_active
+                        ? 'text-amber-700 hover:bg-amber-50'
+                        : 'text-emerald-700 hover:bg-emerald-50'
+                    }`}
+                    title={sig.is_active ? 'Deactivate' : 'Activate'}
+                  >
+                    <Power className="w-3 h-3" />
+                    <span>{sig.is_active ? 'Disable' : 'Enable'}</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* Register / Upload Signature Modal */}
       {isModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
-          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-200 animate-in fade-in zoom-in-95">
+          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-200">
             <div className="flex items-center justify-between pb-4 border-b border-slate-100">
               <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
-                <Key className="w-5 h-5 text-purple-600" />
-                <span>Register Digital Signature</span>
+                <Shield className="w-5 h-5 text-purple-600" />
+                <span>
+                  {uploadingFor
+                    ? `Upload Image — #${uploadingFor.signature_id}`
+                    : 'Register Digital Signature'}
+                </span>
               </h3>
               <button
                 type="button"
                 onClick={() => setIsModalOpen(false)}
-                className="text-slate-400 hover:text-slate-600"
+                className="text-slate-400 hover:text-slate-600 cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <form onSubmit={handleCreate} className="mt-4 space-y-4">
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Signature Type *
-                </label>
-                <select
-                  value={sigType}
-                  onChange={(e) => setSigType(e.target.value as any)}
-                  className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-purple-500 focus:outline-none"
-                >
-                  <option value="digital_certificate">PKI Digital Certificate (Cryptographic)</option>
-                  <option value="handwritten_image">Handwritten Signature Stroke Image</option>
-                </select>
-              </div>
+            <form onSubmit={handleSave} className="mt-4 space-y-4">
+              {modalError && (
+                <div className="flex items-start gap-2 rounded-xl bg-rose-50 border border-rose-200 p-3 text-xs text-rose-700">
+                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                  <span>{modalError}</span>
+                </div>
+              )}
+
+              {!uploadingFor && (
+                <>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Signature Type *
+                    </label>
+                    <select
+                      value={sigType}
+                      disabled={createdId !== null}
+                      onChange={(e) => setSigType(e.target.value as any)}
+                      className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-purple-500 focus:outline-none"
+                    >
+                      <option value="handwritten_image">Handwritten Signature Image</option>
+                      <option value="digital_certificate">PKI Digital Certificate</option>
+                      <option value="typed">Typed Signature</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Signature Reference / Label
+                    </label>
+                    <input
+                      type="text"
+                      maxLength={500}
+                      placeholder="e.g. Dr. Bezabih Alemu Official Signature"
+                      value={reference}
+                      disabled={createdId !== null}
+                      onChange={(e) => setReference(e.target.value)}
+                      className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-purple-500 focus:outline-none"
+                    />
+                  </div>
+                </>
+              )}
 
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Signature Reference Code *
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                  Signature Image (PNG / JPEG / WebP) {uploadingFor && '*'}
                 </label>
-                <input
-                  type="text"
-                  required
-                  placeholder="e.g. SIG-EXEC-2026-X88"
-                  value={reference}
-                  onChange={(e) => setReference(e.target.value)}
-                  className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-purple-500 focus:outline-none"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Image / Token URL
+                <label className="flex items-center gap-3 p-3 rounded-xl border-2 border-dashed border-slate-200 bg-slate-50 hover:border-purple-500 cursor-pointer transition">
+                  <div className="w-20 h-14 rounded-lg bg-white border border-slate-200 flex items-center justify-center overflow-hidden shrink-0 p-1">
+                    {previewUrl ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={previewUrl} alt="Signature preview" className="w-full h-full object-contain" />
+                    ) : (
+                      <Upload className="w-5 h-5 text-slate-400" />
+                    )}
+                  </div>
+                  <div className="min-w-0 flex-1 text-xs">
+                    <div className="font-semibold text-slate-800 truncate">
+                      {imageFile ? imageFile.name : 'Choose signature image file'}
+                    </div>
+                    <div className="text-[11px] text-slate-500 mt-0.5">
+                      Transparent PNG recommended · Max 5 MB
+                    </div>
+                  </div>
+                  <input
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp"
+                    className="sr-only"
+                    onChange={(e) => handleFileChange(e.target.files?.[0] ?? null)}
+                  />
                 </label>
-                <input
-                  type="text"
-                  placeholder="e.g. /signatures/my-key.png"
-                  value={imageUrl}
-                  onChange={(e) => setImageUrl(e.target.value)}
-                  className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-purple-500 focus:outline-none"
-                />
               </div>
 
               <div className="flex items-center justify-end gap-3 pt-3 border-t border-slate-100">
                 <button
                   type="button"
                   onClick={() => setIsModalOpen(false)}
-                  className="px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 rounded-xl transition"
+                  className="px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 rounded-xl transition cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  disabled={isCreating}
-                  className="px-4 py-2 text-xs font-bold text-white bg-purple-600 hover:bg-purple-700 rounded-xl transition shadow-sm"
+                  disabled={busy}
+                  className="px-4 py-2 text-xs font-bold text-white bg-purple-600 hover:bg-purple-700 rounded-xl transition shadow-sm disabled:opacity-60 cursor-pointer"
                 >
-                  {isCreating ? 'Registering...' : 'Register Signature'}
+                  {busy
+                    ? 'Uploading…'
+                    : uploadingFor
+                    ? 'Upload Signature Image'
+                    : createdId
+                    ? 'Retry Image Upload'
+                    : 'Register Signature'}
                 </button>
               </div>
             </form>

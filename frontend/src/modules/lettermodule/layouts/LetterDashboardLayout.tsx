@@ -2827,6 +2827,10 @@ export const LetterDashboardLayout: React.FC = () => {
       <ComposeModal
         isOpen={isComposeOpen}
         initialSubject={composeInitialSubject}
+        onViewLetter={(id) => {
+          setFullDocTab('document');
+          setFullDocLetterId(id);
+        }}
         onClose={() => {
           setIsComposeOpen(false);
           setComposeInitialSubject('');

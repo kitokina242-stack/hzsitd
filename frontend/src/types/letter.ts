@@ -23,13 +23,43 @@ export type ApprovalStage =
 
 export interface Letter {
   id: number;
+  letter_id?: number;
   reference_no: string;
+  tracking_number?: string;
   tracking_token?: string;
   direction: LetterDirection;
   subject: string;
+  description?: string | null;
+  address?: string | null;
   body: string;
+  letter_content?: string | null;
+  letter_date?: string | null;
+  source_type?: 'generated' | 'uploaded' | 'scanned';
   priority: LetterPriority;
   letter_type: string;
+  letter_condition?: 'initial' | 'response';
+  template_id?: number | null;
+  stamp_id?: number | null;
+  signature_id?: number | null;
+  owning_directory_id?: number;
+  owning_directory_name?: string | null;
+  received_by?: number;
+  sender?: { user_id: number; full_name: string; title?: string | null; directory_id: number | null; directory_name: string | null } | null;
+  recipient?: { user_id: number; full_name: string; directory_id: number | null; directory_name: string | null } | null;
+  files?: Array<{
+    file_id?: number;
+    original_filename?: string;
+    file_name?: string;
+    mime_type?: string | null;
+    file_size_bytes?: number | null;
+    file_role?: string;
+    page_number?: number | null;
+    url?: string;
+    file_url?: string;
+  }>;
+  template?: { template_name?: string; template_storage_key?: string } | null;
+  signature?: { signature_image_url?: string; signature_reference?: string } | null;
+  stamp?: { stamp_image_url?: string; stamp_name?: string } | null;
   sender_type?: 'INTERNAL' | 'EXTERNAL';
   external_sender_name?: string;
   external_sender_org?: string;

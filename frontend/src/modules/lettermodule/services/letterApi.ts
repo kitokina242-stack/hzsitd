@@ -42,6 +42,73 @@ export interface ExecuteActionPayload {
   custom_signature?: string;
 }
 
+const mapBackendStatus = (status: string): Letter['status'] => {
+  switch ((status || '').toLowerCase()) {
+    case 'send':
+      return 'Dispatched';
+    case 'received':
+      return 'Under Review';
+    case 'responded':
+    case 'closed':
+      return 'Completed';
+    case 'archived':
+      return 'Archived';
+    default:
+      return (status as Letter['status']) || 'Dispatched';
+  }
+};
+
+export const normalizeBackendLetter = (raw: any): Letter => {
+  const id = Number(raw?.id ?? raw?.letter_id ?? 0);
+  const tracking = raw?.reference_no || raw?.tracking_number || `LTR-${id}`;
+  const letterType = String(raw?.letter_type || 'internal_outbox');
+  const direction: Letter['direction'] =
+    raw?.direction || (letterType.includes('inbox') ? 'INCOMING' : 'OUTGOING');
+  const rawFiles = Array.isArray(raw?.files) ? raw.files : [];
+  const rawAttachments = Array.isArray(raw?.attachments) ? raw.attachments : [];
+
+  const normalizedAttachments: LetterAttachment[] = rawAttachments.map((a: any, idx: number) => ({
+    id: a.id ?? a.attachment_id ?? idx + 1,
+    letter_id: id,
+    filename: a.filename || a.original_filename || a.original_name || a.file_name || `attachment-${idx + 1}`,
+    original_name: a.original_name || a.original_filename || a.file_name || a.filename || `Attachment ${idx + 1}`,
+    mime_type: a.mime_type || 'application/octet-stream',
+    file_size: Number(a.file_size ?? a.file_size_bytes ?? 0),
+    file_path: a.file_path || a.url || a.file_url || '',
+    created_at: a.created_at,
+  }));
+
+  return {
+    ...raw,
+    id,
+    letter_id: raw?.letter_id ?? id,
+    reference_no: tracking,
+    tracking_number: raw?.tracking_number || tracking,
+    direction,
+    subject: raw?.subject || 'Untitled Correspondence',
+    body: raw?.body || raw?.letter_content || raw?.description || '',
+    priority: (raw?.priority as Letter['priority']) || 'Routine',
+    letter_type: letterType,
+    sender_id: raw?.sender_id ?? raw?.created_by ?? raw?.sender?.user_id,
+    sender_name: raw?.sender_name || raw?.sender?.full_name,
+    sender_directory_id: raw?.sender_directory_id ?? raw?.owning_directory_id ?? raw?.sender?.directory_id,
+    sender_dir_name: raw?.sender_dir_name || raw?.sender?.directory_name,
+    recipient_directory_id: raw?.recipient_directory_id ?? raw?.received_directory_id ?? raw?.recipient?.directory_id,
+    recipient_dir_name: raw?.recipient_dir_name || raw?.recipient?.directory_name,
+    assigned_officer_id: raw?.assigned_officer_id ?? raw?.received_by ?? raw?.recipient?.user_id,
+    assigned_officer_name: raw?.assigned_officer_name || raw?.recipient?.full_name,
+    status: mapBackendStatus(raw?.status),
+    approval_stage: raw?.approval_stage || 'Completed',
+    has_pdf:
+      raw?.has_pdf ??
+      (rawFiles.some((f: any) => String(f.mime_type || '').includes('pdf') || String(f.original_filename || f.url || '').toLowerCase().endsWith('.pdf')) ||
+        normalizedAttachments.some((a) => a.mime_type.includes('pdf'))),
+    attachment_count: raw?.attachment_count ?? rawFiles.length + normalizedAttachments.length,
+    attachments: normalizedAttachments,
+    files: rawFiles,
+  };
+};
+
 export const letterApi = apiSlice.injectEndpoints({
   endpoints: (builder) => ({
     getStats: builder.query<{ success: boolean; stats: DashboardStats }, void>({
@@ -52,14 +119,15 @@ export const letterApi = apiSlice.injectEndpoints({
     getLetters: builder.query<{ success: boolean; count: number; letters: Letter[]; data?: Letter[] }, GetLettersParams | void>({
       query: (params) => {
         const queryParams = new URLSearchParams();
-        if (params?.tab) queryParams.set('tab', params.tab);
+        if (params?.tab && params.tab !== 'all') queryParams.set('tab', params.tab);
         if (params?.status) queryParams.set('status', params.status);
         if (params?.priority) queryParams.set('priority', params.priority);
         if (params?.direction) queryParams.set('direction', params.direction);
-        if (params?.search) queryParams.set('search', params.search);
+        if (params?.search) queryParams.set('q', params.search);
         if (params?.page) queryParams.set('page', String(params.page));
         if (params?.limit) queryParams.set('limit', String(params.limit));
-        return `/letters?${queryParams.toString()}`;
+        const qs = queryParams.toString();
+        return qs ? `/letters?${qs}` : '/letters';
       },
       transformResponse: (response: any) => {
         const raw = Array.isArray(response?.data)
@@ -69,11 +137,12 @@ export const letterApi = apiSlice.injectEndpoints({
           : Array.isArray(response)
           ? response
           : [];
+        const normalized = raw.map(normalizeBackendLetter);
         return {
           success: response?.success ?? true,
-          count: response?.meta?.total ?? response?.count ?? raw.length,
-          letters: raw,
-          data: raw,
+          count: response?.meta?.total ?? response?.count ?? normalized.length,
+          letters: normalized,
+          data: normalized,
         };
       },
       providesTags: ['Letters'],
@@ -86,6 +155,10 @@ export const letterApi = apiSlice.injectEndpoints({
         if (params?.limit) q.set('limit', String(params.limit));
         return `/letters/inbox?${q.toString()}`;
       },
+      transformResponse: (response: any) => {
+        const raw = Array.isArray(response?.data) ? response.data : [];
+        return { success: response?.success ?? true, data: raw.map(normalizeBackendLetter) };
+      },
       providesTags: ['Letters'],
     }),
 
@@ -96,11 +169,27 @@ export const letterApi = apiSlice.injectEndpoints({
         if (params?.limit) q.set('limit', String(params.limit));
         return `/letters/outbox?${q.toString()}`;
       },
+      transformResponse: (response: any) => {
+        const raw = Array.isArray(response?.data) ? response.data : [];
+        return { success: response?.success ?? true, data: raw.map(normalizeBackendLetter) };
+      },
       providesTags: ['Letters'],
     }),
 
     getLetterById: builder.query<LetterDetailResponse, number>({
       query: (id) => `/letters/${id}`,
+      transformResponse: (response: any): LetterDetailResponse => {
+        const raw = response?.letter ?? response?.data ?? response;
+        const letter = normalizeBackendLetter(raw);
+        return {
+          success: response?.success ?? true,
+          letter,
+          data: raw,
+          timeline: Array.isArray(response?.timeline) ? response.timeline : [],
+          comments: Array.isArray(response?.comments) ? response.comments : [],
+          attachments: letter.attachments || [],
+        };
+      },
       providesTags: (_result, _error, id) => [{ type: 'Letter', id }],
     }),
 

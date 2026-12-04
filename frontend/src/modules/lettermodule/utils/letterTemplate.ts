@@ -1,0 +1,91 @@
+export type TemplateData = Record<string, string>;
+
+export const escapeHtml = (s: string) =>
+  s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+/** Turns plain typed paragraphs into <p> HTML blocks; preserves existing HTML if already formatted. */
+export const textToHtml = (t: string) => {
+  const trimmed = t.trim();
+  if (!trimmed) return '';
+  if (/^\s*<(p|div|ul|ol|h[1-6]|blockquote)\b/i.test(trimmed)) return trimmed;
+  return trimmed
+    .split(/\n{2,}/)
+    .filter(Boolean)
+    .map((p) => `<p>${escapeHtml(p).replace(/\n/g, '<br />')}</p>`)
+    .join('');
+};
+
+/**
+ * One pass over the HTML template, supporting:
+ *   {{name}}             -> escaped string
+ *   {{{name}}}           -> raw HTML (used for {{{body}}})
+ *   {{#name}}...{{/name}} -> conditional section when non-empty
+ */
+export function renderTemplate(html: string, data: TemplateData): string {
+  const withoutComments = html.replace(/<!--[\s\S]*?-->/g, '');
+
+  const withBlocks = withoutComments.replace(
+    /\{\{#([\w.]+)\}\}([\s\S]*?)\{\{\/\1\}\}/g,
+    (_match, key: string, inner: string) => ((data[key] ?? '').trim() ? inner : '')
+  );
+
+  const merged = withBlocks.replace(
+    /\{\{\{\s*([\w.]+)\s*\}\}\}|\{\{\s*([\w.]+)\s*\}\}/g,
+    (_match, rawKey: string | undefined, escapedKey: string | undefined) =>
+      rawKey !== undefined ? (data[rawKey] ?? '') : escapeHtml(data[escapedKey as string] ?? '')
+  );
+
+  return merged.replace(/<img\b[^>]*\bsrc=(["'])\1[^>]*>/gi, '');
+}
+
+/** Today as YYYY-MM-DD in local time zone. */
+export function todayIso(): string {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+export function resolveTemplateUrl(key: string): string {
+  if (/^https?:\/\//i.test(key)) return key;
+  const apiBase =
+    process.env.NEXT_PUBLIC_API_URL ||
+    process.env.NEXT_PUBLIC_BACKEND_URL ||
+    'https://letterportalbackend.onrender.com/api/v1';
+  const origin = apiBase.replace(/\/api\/v1\/?$/, '');
+  return `${origin}/uploads/${key.replace(/^\/+/, '')}`;
+}
+
+/** Plain fallback layout used when no template is selected or the template file fails to download. */
+export const DEFAULT_TEMPLATE = `<!DOCTYPE html>
+<html lang="am"><head><meta charset="utf-8" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Ethiopic:wght@400;700&display=swap" rel="stylesheet" />
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #e5e7eb; font-family: "Nyala", "Noto Sans Ethiopic", Arial, sans-serif; color: #111; font-size: 12pt; line-height: 1.65; }
+  .page { width: 210mm; min-height: 297mm; margin: 0 auto; padding: 20mm 22mm; background: #fff; }
+  .meta { display: flex; justify-content: space-between; margin-bottom: 8mm; }
+  .line { margin: 0 0 2mm; }
+  .subject { font-weight: bold; margin: 7mm 0; }
+  .subject .value { text-decoration: underline; }
+  .body { text-align: justify; margin-bottom: 9mm; }
+  .body p { margin: 0 0 4.5mm; }
+  .sign-row { display: flex; justify-content: space-between; align-items: flex-end; gap: 10mm; margin-top: 12mm; }
+  .sign-left img { max-height: 24mm; max-width: 60mm; display: block; margin-bottom: 2mm; }
+  .stamp img { max-height: 40mm; max-width: 52mm; display: block; }
+  @media print { body { background: #fff; } .page { margin: 0; } }
+</style></head>
+<body><div class="page">
+  <div class="meta"><div><b>ቁጥር፦</b> {{tracking_number}}</div><div><b>ቀን፦</b> {{letter_date_et}}</div></div>
+  <p class="line"><b>ለ፦</b> {{received_by_name}} ({{received_directory_name}})</p>
+  {{#address}}<p class="line"><b>አድራሻ፦</b> {{address}}</p>{{/address}}
+  <div class="subject">ጉዳዩ፦ <span class="value">{{subject}}</span></div>
+  <div class="body">{{{body}}}</div>
+  <div class="sign-row">
+    <div class="sign-left">
+      <img alt="Signature" src="{{signature_image}}" />
+      <div><b>{{sender_name}}</b></div>
+      <div>{{sender_title}}</div>
+    </div>
+    <div class="stamp"><img alt="Official stamp" src="{{stamp_image}}" /></div>
+  </div>
+</div></body></html>`;

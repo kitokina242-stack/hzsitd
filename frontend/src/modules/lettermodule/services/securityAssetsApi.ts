@@ -4,9 +4,9 @@ export interface Stamp {
   stamp_id: number;
   stamp_name: string;
   stamp_image_url?: string;
-  directory_id: number;
+  directory_id: number | null;
   directory_name?: string;
-  uploaded_by?: number;
+  uploaded_by?: number | null;
   is_active: boolean;
   created_at?: string;
 }
@@ -15,9 +15,9 @@ export interface Signature {
   signature_id: number;
   signed_by: number;
   signer_name?: string;
-  signature_type: 'handwritten_image' | 'digital_certificate';
-  signature_reference: string;
-  signature_image_url?: string;
+  signature_type: 'handwritten_image' | 'digital_certificate' | 'typed' | string;
+  signature_reference: string | null;
+  signature_image_url?: string | null;
   signed_at?: string;
   is_active: boolean;
 }
@@ -25,10 +25,10 @@ export interface Signature {
 export interface LetterTemplate {
   template_id: number;
   template_name: string;
-  description: string;
-  template_storage_key?: string;
+  description: string | null;
+  template_storage_key?: string | null;
   created_by?: number;
-  directory_id?: number;
+  directory_id?: number | null;
   directory_name?: string;
   is_active: boolean;
   created_at?: string;
@@ -52,7 +52,7 @@ export const securityAssetsApi = apiSlice.injectEndpoints({
   endpoints: (builder) => ({
     // Stamps
     getStamps: builder.query<{ success: boolean; data: Stamp[] }, void>({
-      query: () => '/stamps',
+      query: () => '/stamps?limit=100',
       transformResponse: (response: any) => {
         const raw = Array.isArray(response)
           ? response
@@ -66,28 +66,65 @@ export const securityAssetsApi = apiSlice.injectEndpoints({
           data: raw.map((s: any) => ({
             ...s,
             stamp_id: s.stamp_id ?? s.id,
-            id: s.id ?? s.stamp_id,
             stamp_name: s.stamp_name || s.name || 'Official Stamp',
+            is_active: s.is_active !== false,
           })),
         };
       },
-      providesTags: ['Stamps'],
+      providesTags: ['Stamps', 'Stamp'],
     }),
+
     createStamp: builder.mutation<
       { success: boolean; data: Stamp },
-      { stamp_name: string; stamp_image_url?: string; directory_id: number; is_active?: boolean }
+      { stamp_name: string; stamp_image_url: string; directory_id?: number | null; is_active?: boolean }
     >({
       query: (body) => ({
         url: '/stamps',
         method: 'POST',
         body,
       }),
-      invalidatesTags: ['Stamps'],
+      invalidatesTags: ['Stamps', 'Stamp'],
+    }),
+
+    updateStamp: builder.mutation<
+      { success: boolean; data: Stamp },
+      { stamp_id: number; body: { stamp_name?: string; stamp_image_url?: string; directory_id?: number | null; is_active?: boolean } }
+    >({
+      query: ({ stamp_id, body }) => ({
+        url: `/stamps/${stamp_id}`,
+        method: 'PATCH',
+        body,
+      }),
+      invalidatesTags: ['Stamps', 'Stamp'],
+    }),
+
+    deleteStamp: builder.mutation<{ success: boolean; message?: string }, number>({
+      query: (stamp_id) => ({
+        url: `/stamps/${stamp_id}`,
+        method: 'DELETE',
+      }),
+      invalidatesTags: ['Stamps', 'Stamp'],
+    }),
+
+    uploadStampImage: builder.mutation<
+      { success: boolean; data: Stamp },
+      { stamp_id: number; file: File }
+    >({
+      query: ({ stamp_id, file }) => {
+        const body = new FormData();
+        body.append('file', file);
+        return {
+          url: `/stamps/${stamp_id}/image`,
+          method: 'POST',
+          body,
+        };
+      },
+      invalidatesTags: ['Stamps', 'Stamp'],
     }),
 
     // Signatures
     getSignatures: builder.query<{ success: boolean; data: Signature[] }, void>({
-      query: () => '/signatures',
+      query: () => '/signatures?limit=100',
       transformResponse: (response: any) => {
         const raw = Array.isArray(response)
           ? response
@@ -101,16 +138,17 @@ export const securityAssetsApi = apiSlice.injectEndpoints({
           data: raw.map((sig: any) => ({
             ...sig,
             signature_id: sig.signature_id ?? sig.id,
-            id: sig.id ?? sig.signature_id,
-            signature_type: sig.signature_type || 'Digital Cryptographic Signature',
+            signature_type: sig.signature_type || 'digital_certificate',
+            is_active: sig.is_active !== false,
           })),
         };
       },
       providesTags: ['Signatures'],
     }),
+
     createSignature: builder.mutation<
       { success: boolean; data: Signature },
-      { signature_type: string; signature_reference: string; signature_image_url?: string }
+      { signature_type: string; signature_reference?: string | null; signature_image_url?: string | null }
     >({
       query: (body) => ({
         url: '/signatures',
@@ -120,9 +158,37 @@ export const securityAssetsApi = apiSlice.injectEndpoints({
       invalidatesTags: ['Signatures'],
     }),
 
+    updateSignature: builder.mutation<
+      { success: boolean; data: Signature },
+      { signature_id: number; is_active: boolean }
+    >({
+      query: ({ signature_id, is_active }) => ({
+        url: `/signatures/${signature_id}`,
+        method: 'PATCH',
+        body: { is_active },
+      }),
+      invalidatesTags: ['Signatures'],
+    }),
+
+    uploadSignatureImage: builder.mutation<
+      { success: boolean; data: Signature },
+      { signature_id: number; file: File }
+    >({
+      query: ({ signature_id, file }) => {
+        const body = new FormData();
+        body.append('file', file);
+        return {
+          url: `/signatures/${signature_id}/image`,
+          method: 'POST',
+          body,
+        };
+      },
+      invalidatesTags: ['Signatures'],
+    }),
+
     // Templates
     getTemplates: builder.query<{ success: boolean; data: LetterTemplate[] }, void>({
-      query: () => '/templates',
+      query: () => '/templates?limit=100',
       transformResponse: (response: any) => {
         const raw = Array.isArray(response)
           ? response
@@ -136,22 +202,59 @@ export const securityAssetsApi = apiSlice.injectEndpoints({
           data: raw.map((t: any) => ({
             ...t,
             template_id: t.template_id ?? t.id,
-            id: t.id ?? t.template_id,
             template_name: t.template_name || t.name || 'Official Letterhead Template',
+            is_active: t.is_active !== false,
           })),
         };
       },
       providesTags: ['Templates'],
     }),
+
     createTemplate: builder.mutation<
       { success: boolean; data: LetterTemplate },
-      { template_name: string; description: string; directory_id?: number; is_active?: boolean }
+      { template_name: string; description?: string | null; directory_id?: number | null; is_active?: boolean }
     >({
       query: (body) => ({
         url: '/templates',
         method: 'POST',
         body,
       }),
+      invalidatesTags: ['Templates'],
+    }),
+
+    updateTemplate: builder.mutation<
+      { success: boolean; data: LetterTemplate },
+      { template_id: number; body: { template_name?: string; description?: string | null; directory_id?: number | null; is_active?: boolean } }
+    >({
+      query: ({ template_id, body }) => ({
+        url: `/templates/${template_id}`,
+        method: 'PATCH',
+        body,
+      }),
+      invalidatesTags: ['Templates'],
+    }),
+
+    deleteTemplate: builder.mutation<{ success: boolean; message?: string }, number>({
+      query: (template_id) => ({
+        url: `/templates/${template_id}`,
+        method: 'DELETE',
+      }),
+      invalidatesTags: ['Templates'],
+    }),
+
+    uploadTemplateFile: builder.mutation<
+      { success: boolean; data: LetterTemplate },
+      { template_id: number; file: File }
+    >({
+      query: ({ template_id, file }) => {
+        const body = new FormData();
+        body.append('file', file);
+        return {
+          url: `/templates/${template_id}/file`,
+          method: 'POST',
+          body,
+        };
+      },
       invalidatesTags: ['Templates'],
     }),
 
@@ -181,10 +284,18 @@ export const securityAssetsApi = apiSlice.injectEndpoints({
 export const {
   useGetStampsQuery,
   useCreateStampMutation,
+  useUpdateStampMutation,
+  useDeleteStampMutation,
+  useUploadStampImageMutation,
   useGetSignaturesQuery,
   useCreateSignatureMutation,
+  useUpdateSignatureMutation,
+  useUploadSignatureImageMutation,
   useGetTemplatesQuery,
   useCreateTemplateMutation,
+  useUpdateTemplateMutation,
+  useDeleteTemplateMutation,
+  useUploadTemplateFileMutation,
   useGetRolesQuery,
   useGetPermissionsQuery,
   useAssignRolePermissionMutation,
