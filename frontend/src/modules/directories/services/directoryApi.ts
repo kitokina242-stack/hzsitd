@@ -48,6 +48,7 @@ function normalizeDirectory(d: any): Directory {
 }
 
 export const directoryApi = apiSlice.injectEndpoints({
+  overrideExisting: true,
   endpoints: (builder) => ({
     getDirectoriesList: builder.query<{ success: boolean; data: Directory[] }, { q?: string; is_active?: boolean } | void>({
       query: (params) => {

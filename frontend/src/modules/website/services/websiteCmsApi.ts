@@ -35,6 +35,7 @@ export interface ContactInquiry {
 }
 
 export const websiteCmsApi = apiSlice.injectEndpoints({
+  overrideExisting: true,
   endpoints: (builder) => ({
     getAnnouncements: builder.query<{ success: boolean; data: Announcement[] }, void>({
       query: () => '/announcements',
@@ -92,7 +93,7 @@ export const websiteCmsApi = apiSlice.injectEndpoints({
     resolveContactInquiry: builder.mutation<{ success: boolean; message: string }, number>({
       query: (id) => ({
         url: `/contact-inquiries/${id}/resolve`,
-        method: 'PATCH',
+        method: 'POST',
       }),
     }),
   }),

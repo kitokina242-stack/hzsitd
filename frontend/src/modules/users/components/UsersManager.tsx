@@ -32,7 +32,8 @@ import {
   useCreateAdminUserMutation,
   useSetUserStatusMutation,
   useResetUserPasswordByAdminMutation,
-  useGetRolesListQuery
+  useGetRolesListQuery,
+  useGetRoleAssignmentsQuery,
 } from '../services/userManagementApi';
 import { useGetDirectoriesListQuery } from '@/modules/directories/services/directoryApi';
 import { mergeDirectories } from '@/modules/directories/constants/directories';
@@ -133,13 +134,14 @@ export const UsersManager: React.FC<UsersManagerProps> = ({
   const activeRole = useAppSelector((state) => state.auth.activeRole);
   const isAdmin = activeRole === 'System Admin';
 
-  const { data: remoteData } = useGetAdminUsersListQuery();
+  const { data: remoteData, isLoading: isUsersLoading, isError: isUsersError, refetch: refetchUsers } = useGetAdminUsersListQuery();
   const { data: rolesData } = useGetRolesListQuery();
+  const { data: assignmentsData } = useGetRoleAssignmentsQuery();
   const [createUserApi, { isLoading: isCreating }] = useCreateAdminUserMutation();
   const [setUserStatusApi] = useSetUserStatusMutation();
   const [resetPasswordApi] = useResetUserPasswordByAdminMutation();
 
-  const [localStaff, setLocalStaff] = useState<User[]>(DEFAULT_STAFF);
+  const [localStaff, setLocalStaff] = useState<User[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [roleFilter, setRoleFilter] = useState<string>('all');
@@ -180,29 +182,63 @@ export const UsersManager: React.FC<UsersManagerProps> = ({
   const [formError, setFormError] = useState<string | null>(null);
   const [formSuccess, setFormSuccess] = useState<string | null>(null);
 
-  const staffList = remoteData?.data && remoteData.data.length > 0
-    ? remoteData.data.map((u: any) => ({
-        id: u.user_id,
-        user_id: u.user_id,
+  const staffList: User[] = useMemo(() => {
+    const rawUsers = remoteData?.data;
+    if (!Array.isArray(rawUsers)) return localStaff;
+    const rolesById = new Map<number, string>(
+      (rolesData?.data || []).map((r) => [Number(r.role_id), r.role_name])
+    );
+    const assignByUser = new Map<number, { role_id: number; directory_id: number }>();
+    (assignmentsData?.data || []).forEach((a) => {
+      if (a.is_active && !assignByUser.has(Number(a.user_id))) {
+        assignByUser.set(Number(a.user_id), {
+          role_id: Number(a.role_id),
+          directory_id: Number(a.directory_id),
+        });
+      }
+    });
+
+    return rawUsers.map((u: any) => {
+      const uid = Number(u.user_id ?? u.id);
+      const assignment = assignByUser.get(uid);
+      const roleName = u.role_name || (assignment ? rolesById.get(assignment.role_id) : undefined) || '';
+      const lowerRole = roleName.toLowerCase();
+      const mappedRole: UserRole =
+        lowerRole.includes('admin')
+          ? 'System Admin'
+          : lowerRole.includes('head')
+          ? 'Department Head'
+          : lowerRole.includes('director') || lowerRole.includes('lead')
+          ? 'Directory Lead'
+          : 'Officer';
+      const resolvedDirId = u.directory_id ?? assignment?.directory_id;
+      const dirObj = availableDirectories.find(
+        (d) => Number(d.id || d.directory_id) === Number(resolvedDirId)
+      );
+
+      return {
+        id: uid,
+        user_id: uid,
         employee_number: u.employee_number,
         first_name: u.first_name,
         last_name: u.last_name,
-        full_name: `${u.first_name} ${u.last_name}`.trim(),
-        username: u.email.split('@')[0],
+        full_name: `${u.first_name || ''} ${u.last_name || ''}`.trim() || u.email,
+        username: (u.email || '').split('@')[0],
         email: u.email,
         phone: u.phone,
-        role: (u.role_name || 'Officer') as UserRole,
-        position_title: u.position_title || 'Government Officer',
-        directory_id: u.directory_id,
-        directory_name: u.directory_name,
+        role: mappedRole,
+        position_title: u.position_title || roleName || 'Government Officer',
+        directory_id: resolvedDirId,
+        directory_name: u.directory_name || dirObj?.name || dirObj?.directory_name,
         account_status: (u.account_status || 'active') as AccountStatus,
         clearance_level: u.clearance_level,
         can_sign: u.can_sign,
         can_seal: u.can_seal,
         is_cross_directorate: u.is_cross_directorate,
         must_change_password: u.must_change_password,
-      }))
-    : localStaff;
+      };
+    });
+  }, [remoteData?.data, rolesData?.data, assignmentsData?.data, availableDirectories, localStaff]);
 
   const generateNextEmployeeNumber = () => {
     const existingNums = staffList
@@ -527,7 +563,29 @@ export const UsersManager: React.FC<UsersManagerProps> = ({
         </div>
       </div>
 
+      {isUsersError && (
+        <div className="p-4 rounded-2xl border border-red-200 bg-red-50 flex items-center justify-between text-xs text-red-700">
+          <span>Could not load staff accounts from backend (`/users`).</span>
+          <button
+            type="button"
+            onClick={() => refetchUsers()}
+            className="px-3 py-1 rounded-lg bg-white border border-red-200 font-semibold cursor-pointer"
+          >
+            Retry
+          </button>
+        </div>
+      )}
+
       {/* Staff Grid */}
+      {isUsersLoading ? (
+        <div className="p-10 text-center bg-white rounded-2xl border border-slate-200 text-xs text-slate-500">
+          Loading personnel directory from server...
+        </div>
+      ) : filteredStaff.length === 0 ? (
+        <div className="p-10 text-center bg-white rounded-2xl border border-slate-200 text-xs text-slate-500">
+          No personnel accounts match your filter.
+        </div>
+      ) : (
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
         {filteredStaff.map((user) => {
           const isPending = user.account_status === 'pending';
@@ -677,6 +735,7 @@ export const UsersManager: React.FC<UsersManagerProps> = ({
           );
         })}
       </div>
+      )}
 
       {/* Create User Modal */}
       {isModalOpen && (

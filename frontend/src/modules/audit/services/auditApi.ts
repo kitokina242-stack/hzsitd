@@ -1,18 +1,24 @@
 import { apiSlice } from '@/store/apiSlice';
 
 export interface AuditLogItem {
-  audit_log_id: number;
+  audit_log_id: number | string;
   user_id: number;
   user_name?: string;
+  user?: {
+    first_name?: string;
+    last_name?: string;
+    email?: string;
+  };
   action: string;
   entity_type: string;
   entity_id: string;
-  details?: string;
+  details?: string | null;
   ip_address?: string;
   created_at: string;
 }
 
 export const auditApi = apiSlice.injectEndpoints({
+  overrideExisting: true,
   endpoints: (builder) => ({
     getAuditLogs: builder.query<
       { success: boolean; data: AuditLogItem[]; meta?: { page: number; total: number; total_pages: number } },

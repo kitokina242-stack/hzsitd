@@ -63,6 +63,7 @@ export interface ChatMessage {
 }
 
 export const messageApi = apiSlice.injectEndpoints({
+  overrideExisting: true,
   endpoints: (builder) => ({
     getConversations: builder.query<
       { success: boolean; data: Conversation[]; meta?: any },
@@ -212,6 +213,47 @@ export const messageApi = apiSlice.injectEndpoints({
         { type: 'Messages', id: conversation_id },
       ],
     }),
+
+    getNotifications: builder.query<
+      {
+        success: boolean;
+        data: Array<{
+          notification_id: number;
+          user_id: number;
+          notification_type: string;
+          title: string;
+          message: string;
+          is_read: boolean;
+          created_at: string;
+          related_entity_id?: string | number | null;
+        }>;
+      },
+      void
+    >({
+      query: () => '/notifications?limit=20',
+      providesTags: ['Notifications'],
+    }),
+
+    getUnreadNotificationsCount: builder.query<{ success: boolean; data: { unread: number } }, void>({
+      query: () => '/notifications/unread-count',
+      providesTags: ['Notifications'],
+    }),
+
+    markNotificationRead: builder.mutation<{ success: boolean }, number>({
+      query: (notificationId) => ({
+        url: `/notifications/${notificationId}/read`,
+        method: 'POST',
+      }),
+      invalidatesTags: ['Notifications'],
+    }),
+
+    markAllNotificationsRead: builder.mutation<{ success: boolean }, void>({
+      query: () => ({
+        url: '/notifications/read-all',
+        method: 'POST',
+      }),
+      invalidatesTags: ['Notifications'],
+    }),
   }),
 });
 
@@ -228,4 +270,8 @@ export const {
   useSendMessageMutation,
   useEditMessageMutation,
   useDeleteMessageMutation,
+  useGetNotificationsQuery,
+  useGetUnreadNotificationsCountQuery,
+  useMarkNotificationReadMutation,
+  useMarkAllNotificationsReadMutation,
 } = messageApi;

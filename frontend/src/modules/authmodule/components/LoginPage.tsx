@@ -6,7 +6,7 @@ import Link from 'next/link';
 import Image from 'next/image';
 import { Lock, Mail, Eye, EyeOff, AlertCircle, ArrowRight, ArrowLeft, CheckCircle2, Sparkles } from 'lucide-react';
 import { useAppDispatch } from '@/store';
-import { switchPresetUser, PRESET_GOVERNMENT_USERS } from '@/modules/authmodule/features/authSlice';
+import { apiSlice } from '@/store/apiSlice';
 import { useLoginMutation } from '@/modules/authmodule/services/authApi';
 
 export const LoginPage: React.FC = () => {
@@ -31,6 +31,7 @@ export const LoginPage: React.FC = () => {
     }
 
     try {
+      dispatch(apiSlice.util.resetApiState());
       await loginApi({ email, password }).unwrap();
       router.push('/dashboard');
     } catch (err: any) {
@@ -54,11 +55,6 @@ export const LoginPage: React.FC = () => {
     setEmail(seedEmail);
     setPassword(seedPass);
     setErrorMessage(null);
-  };
-
-  const handleQuickDemoLogin = (presetKey: keyof typeof PRESET_GOVERNMENT_USERS) => {
-    dispatch(switchPresetUser(presetKey));
-    router.push('/dashboard');
   };
 
   return (
@@ -191,13 +187,10 @@ export const LoginPage: React.FC = () => {
             </div>
           </form>
 
-          {/* Registration Link */}
+          {/* Provisioning Notice */}
           <div className="mt-6 text-center pt-5 border-t border-slate-100">
             <p className="text-xs text-slate-500">
-              Need a civil servant account?{' '}
-              <Link href="/register" className="font-semibold text-slate-900 hover:underline">
-                Request Staff Registration
-              </Link>
+              Staff accounts are provisioned directly by your System Administrator.
             </p>
           </div>
 
@@ -230,49 +223,6 @@ export const LoginPage: React.FC = () => {
                 <ArrowRight className="w-3.5 h-3.5" />
               </div>
             </button>
-          </div>
-
-          {/* Quick Offline Personas (Discreet bottom helper) */}
-          <div className="mt-4 pt-3 text-center">
-            <details className="text-left text-xs text-slate-400 group">
-              <summary className="cursor-pointer text-[11px] font-medium text-slate-400 hover:text-slate-600 list-none text-center">
-                ⚙ Offline Testing Personas (Demo Mode)
-              </summary>
-              <div className="grid grid-cols-2 gap-2 mt-2 pt-2 border-t border-slate-100">
-                <button
-                  type="button"
-                  onClick={() => handleQuickDemoLogin('dr_bezabih')}
-                  className="p-2 rounded-lg bg-slate-50 hover:bg-slate-100 border border-slate-200 text-left transition-colors"
-                >
-                  <div className="text-xs font-semibold text-slate-800 truncate">Dr. Bezabih Alemu</div>
-                  <div className="text-[10px] text-emerald-600">Dept Head (Seal & Sign)</div>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleQuickDemoLogin('eng_yohannes')}
-                  className="p-2 rounded-lg bg-slate-50 hover:bg-slate-100 border border-slate-200 text-left transition-colors"
-                >
-                  <div className="text-xs font-semibold text-slate-800 truncate">Eng. Yohannes Haile</div>
-                  <div className="text-[10px] text-blue-600">Directory Lead</div>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleQuickDemoLogin('almaz_t')}
-                  className="p-2 rounded-lg bg-slate-50 hover:bg-slate-100 border border-slate-200 text-left transition-colors"
-                >
-                  <div className="text-xs font-semibold text-slate-800 truncate">Almaz Tesfaye</div>
-                  <div className="text-[10px] text-amber-600">Officer (Dispatch)</div>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleQuickDemoLogin('admin_solomon')}
-                  className="p-2 rounded-lg bg-slate-50 hover:bg-slate-100 border border-slate-200 text-left transition-colors"
-                >
-                  <div className="text-xs font-semibold text-slate-800 truncate">Solomon Bekele</div>
-                  <div className="text-[10px] text-purple-600">System Admin</div>
-                </button>
-              </div>
-            </details>
           </div>
         </div>
 

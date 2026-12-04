@@ -32,7 +32,6 @@ import {
 } from '@/modules/messagemodule/services/messageApi';
 import { useGetUsersQuery } from '@/modules/authmodule/services/authApi';
 import { useSocket } from '@/modules/messagemodule/hooks/useSocket';
-import { PRESET_GOVERNMENT_USERS } from '@/modules/authmodule/features/authSlice';
 import { User } from '@/types/auth';
 
 interface MessagingDrawerProps {
@@ -79,15 +78,6 @@ export const MessagingDrawer: React.FC<MessagingDrawerProps> = ({
           position_title: u.position_title || u.role || 'Staff Member',
           directory_name: u.directory_name || u.directory?.name || 'Science & IT Dept'
         });
-      });
-    }
-
-    // Ensure preset government users are accessible if list is minimal
-    if (list.length <= 1) {
-      Object.values(PRESET_GOVERNMENT_USERS).forEach((preset) => {
-        if (!list.some((existing) => existing.id === preset.id || existing.email === preset.email)) {
-          list.push(preset);
-        }
       });
     }
 

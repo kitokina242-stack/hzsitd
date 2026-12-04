@@ -15,9 +15,13 @@
   </style>
   <title>HZSITD — About the Department</title>
   <link rel="shortcut icon" type="image/png" href="../assets/images/logos/favicon.svg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="../assets/libs/owl.carousel/dist/assets/owl.carousel.min.css">
   <link rel="stylesheet" href="../assets/libs/aos-master/dist/aos.css">
   <link rel="stylesheet" href="../assets/css/styles.css" />
+  <link rel="stylesheet" href="../assets/css/intro.css?v=blocker_v5" />
   <script>
     (function () {
       var w = window.innerWidth;
@@ -37,24 +41,95 @@
 <body>
 
   <!-- Header -->
-  <header class="header border-4 border-primary border-top position-fixed start-0 top-0 w-100">
+  <header class="header position-fixed start-0 top-0 w-100">
     <div class="container">
       <div class="header-wrapper d-flex align-items-center justify-content-between">
         <div class="logo">
-          <a href="index.html" class="logo-white">
-            <img src="../assets/images/logos/logo-white.svg" alt="logo" class="img-fluid">
-          </a>
-          <a href="index.html" class="logo-dark">
-            <img src="../assets/images/logos/logo-dark.svg" alt="logo" class="img-fluid">
+          <a href="index.html" class="header-intro-logo" id="header-brand-link" aria-label="HZSITD Home">
+            <div id="intro-group">
+              <div id="intro-logo-wrap">
+                <svg id="intro-svg" viewBox="0 0 1024 703" xmlns="http://www.w3.org/2000/svg" shape-rendering="geometricPrecision">
+                  <defs>
+                    <linearGradient id="gearGrad" x1="0" y1="0" x2="1" y2="1">
+                      <stop offset="0" stop-color="#bb8a12"/><stop offset="1" stop-color="#ac7c10"/>
+                    </linearGradient>
+                    <linearGradient id="blueGrad" x1="0" y1="0" x2="1" y2="1">
+                      <stop offset="0" stop-color="#2178d8"/><stop offset="1" stop-color="#1769c6"/>
+                    </linearGradient>
+                    <radialGradient id="ballGrad" cx="0.36" cy="0.32" r="0.8">
+                      <stop offset="0" stop-color="#505050"/><stop offset="0.4" stop-color="#171717"/><stop offset="1" stop-color="#000"/>
+                    </radialGradient>
+                    <clipPath id="blueClip"><path class="blueD"/></clipPath>
+                    <clipPath id="greenClip"><path class="greenD"/></clipPath>
+                    <clipPath id="gearClip"><path id="gearClipPath"/></clipPath>
+                  </defs>
+                  <!-- DOSIT wordmark -->
+                  <g fill="#0e9be6">
+                    <path fill-rule="evenodd" d="M5 62 H58 A52 51.5 0 0 1 58 165 H5 Z M30 87 V140 H58 A27 26.5 0 0 0 58 87 Z"/>
+                    <path fill-rule="evenodd" d="M117 113.5 a52 52 0 1 0 104 0 a52 52 0 1 0 -104 0 Z M145 113.5 a24 26 0 1 0 48 0 a24 26 0 1 0 -48 0 Z"/>
+                    <path d="M318 74.5 H258 A19.5 19.5 0 0 0 258 113.5 H292 A19.5 19.5 0 0 1 292 152.5 H232" fill="none" stroke="#0e9be6" stroke-width="25"/>
+                    <rect x="330" y="78" width="26" height="87"/>
+                    <circle cx="343" cy="51" r="11.5"/>
+                    <g id="wifi" fill="none" stroke="#0e9be6" stroke-width="6" stroke-linecap="round"></g>
+                    <path d="M365 62 H478 L462 88 H434 V165 H409 V88 H381 Z"/>
+                  </g>
+                  <!-- orbit ring (back) -->
+                  <path id="ringBack" fill="#0d0d0d" stroke="#0d0d0d" stroke-width=".5" stroke-linejoin="round"/>
+                  <g id="backLayer"></g>
+                  <!-- gear + sun -->
+                  <g clip-path="url(#gearClip)">
+                    <g><animateTransform id="gearSpin" attributeName="transform" type="rotate" from="0 577 375" to="360 577 375" dur="16s" repeatCount="indefinite"/><path id="gearPath" fill="url(#gearGrad)"/></g>
+                    <circle id="gearHole" cx="577" cy="375" r="205" fill="#ffffff"/>
+                    <g><animateTransform id="sunSpin" attributeName="transform" type="rotate" from="0 600 352" to="-360 600 352" dur="12s" repeatCount="indefinite"/><path id="sunPath" fill="#ff9d0a"/></g>
+                  </g>
+                  <!-- globe -->
+                  <path class="blueD" fill="url(#blueGrad)"/>
+                  <g clip-path="url(#blueClip)">
+                    <g id="digits" font-family="'Arial Black', Arial, Helvetica, sans-serif" font-weight="900" font-size="42" fill="#fff" text-anchor="middle" text-rendering="geometricPrecision"></g>
+                  </g>
+                  <path class="greenD" fill="#8ed100"/>
+                  <g clip-path="url(#greenClip)"><g id="waves"></g></g>
+                  <g fill="none" stroke="#111" stroke-width="5" stroke-linejoin="round" stroke-linecap="round">
+                    <path id="outlineOuter"/><path id="outlineC1"/><path id="outlineC2"/>
+                  </g>
+                  <!-- orbit ring (front) + ball -->
+                  <path id="ringFront" fill="#0d0d0d" stroke="#0d0d0d" stroke-width=".5" stroke-linejoin="round"/>
+                  <g id="frontLayer"></g>
+                  <g id="ball">
+                    <circle r="46" fill="url(#ballGrad)"/>
+                    <path d="M-31 -13 A33 33 0 0 1 -10 -31" fill="none" stroke="#fff" stroke-opacity=".8" stroke-width="5" stroke-linecap="round"/>
+                  </g>
+                </svg>
+              </div>
+              <div id="intro-text-area">
+                <div class="intro-text-group" id="intro-en">
+                  <div class="intro-line-mask top">
+                    <span class="intro-line intro-line-en" id="en-top">Hadiya Zone Science</span>
+                  </div>
+                  <div class="intro-line-mask bottom">
+                    <span class="intro-line intro-line-en" id="en-bottom">and Information Technology Dept</span>
+                  </div>
+                </div>
+                <div class="intro-text-group" id="intro-am">
+                  <div class="intro-line-mask top">
+                    <span class="intro-line intro-line-am" id="am-top">ሃዲያ ዞን ሳይንስና</span>
+                  </div>
+                  <div class="intro-line-mask bottom">
+                    <span class="intro-line intro-line-am" id="am-bottom">ኢንፎርሜሽን ቴክኖሎጂ መምሪያ</span>
+                  </div>
+                </div>
+              </div>
+            </div>
           </a>
         </div>
         <div class="d-flex align-items-center gap-4">
 
           <div class="btn-group">
             <button
-              class="btn btn-secondary toggle-menu round-45 p-2 d-flex align-items-center justify-content-center bg-white rounded-circle"
-              type="button" data-bs-toggle="dropdown" data-bs-auto-close="true" aria-expanded="false">
-              <iconify-icon icon="solar:hamburger-menu-line-duotone" class="menu-icon fs-8 text-dark"></iconify-icon>
+              class="toggle-menu custom-hamburger-btn border-0 bg-transparent p-0"
+              type="button" data-bs-toggle="dropdown" data-bs-auto-close="true" aria-expanded="false" aria-label="Toggle navigation">
+              <span class="hamburger-line"></span>
+              <span class="hamburger-line"></span>
             </button>
             <ul class="dropdown-menu dropdown-menu-end p-4">
               <div class="d-flex flex-column gap-6">
@@ -76,26 +151,6 @@
                           class="img-fluid animate-spin">About Us</a>
                     </li>
                     <li class="header-item">
-                      <a href="projects.html" class="header-link hstack gap-2 fs-7 fw-bold text-dark"><img
-                          src="../assets/images/svgs/secondary-leaf.svg" alt="" width="20" height="20"
-                          class="img-fluid animate-spin">Initiatives</a>
-                    </li>
-                    <li class="header-item">
-                      <a href="blog.html" class="header-link hstack gap-2 fs-7 fw-bold text-dark"><img
-                          src="../assets/images/svgs/secondary-leaf.svg" alt="" width="20" height="20"
-                          class="img-fluid animate-spin">News</a>
-                    </li>
-                    <li class="header-item">
-                      <a href="index.html" class="header-link hstack gap-2 fs-7 fw-bold text-dark"><img
-                          src="../assets/images/svgs/secondary-leaf.svg" alt="" width="20" height="20"
-                          class="img-fluid animate-spin">Directories</a>
-                    </li>
-                    <li class="header-item">
-                      <a href="contact.html" class="header-link hstack gap-2 fs-7 fw-bold text-dark"><img
-                          src="../assets/images/svgs/secondary-leaf.svg" alt="" width="20" height="20"
-                          class="img-fluid animate-spin">Contact</a>
-                    </li>
-                    <li class="header-item">
                       <a href="/login" class="header-link hstack gap-2 fs-7 fw-bold text-dark"><img
                           src="../assets/images/svgs/secondary-leaf.svg" alt="" width="20" height="20"
                           class="img-fluid animate-spin">Letter Portal</a>
@@ -103,9 +158,7 @@
                   </ul>
                   <div class="hstack gap-3">
                     <a href="/login"
-                      class="btn btn-outline-light fs-6 bg-white px-3 py-2 text-dark w-50 hstack justify-content-center">Staff Login</a>
-                    <a href="/register"
-                      class="btn btn-dark text-white fs-6 bg-dark px-3 py-2 w-50 hstack justify-content-center">Staff Registration</a>
+                      class="btn btn-dark text-white fs-6 bg-dark px-3 py-2 w-100 hstack justify-content-center">Staff Login</a>
                   </div>
                 </div>
                 <div>
@@ -173,7 +226,7 @@
           <div class="row gx-xl-5">
             <div class="col-md-6 col-lg-4 mb-8 mb-lg-0">
               <div class="d-flex flex-column gap-7" data-aos="fade-up" data-aos-delay="100" data-aos-duration="1000">
-                <h2 class="mb-0 fs-13 pb-7 border-bottom"><span class="count" data-target="7">7</span></h2>
+                <h2 class="mb-0 fs-13 pb-7 border-bottom"><span class="count" data-live-stat="directories">—</span></h2>
                 <div class="d-flex flex-column gap-3">
                   <h4 class="mb-0">Specialized operational directories</h4>
                   <p class="mb-0">Each directory is structured with clearly defined responsibilities, staffed by trained professionals delivering targeted ICT services.</p>
@@ -182,7 +235,7 @@
             </div>
             <div class="col-md-6 col-lg-4 mb-8 mb-lg-0">
               <div class="d-flex flex-column gap-7" data-aos="fade-up" data-aos-delay="200" data-aos-duration="1000">
-                <h2 class="mb-0 fs-13 pb-7 border-bottom"><span class="count" data-target="15">15+</span></h2>
+                <h2 class="mb-0 fs-13 pb-7 border-bottom"><span class="count" data-target="15">15</span>+</h2>
                 <div class="d-flex flex-column gap-3">
                   <h4 class="mb-0">Woredas and city administrations served</h4>
                   <p class="mb-0">Providing ICT infrastructure, digital services, and capacity-building programs across every administrative unit in the zone.</p>
@@ -191,9 +244,9 @@
             </div>
             <div class="col-md-6 col-lg-4 mb-8 mb-lg-0">
               <div class="d-flex flex-column gap-7" data-aos="fade-up" data-aos-delay="300" data-aos-duration="1000">
-                <h2 class="mb-0 fs-13 pb-7 border-bottom"><span class="count" data-target="150">150</span>+</h2>
+                <h2 class="mb-0 fs-13 pb-7 border-bottom"><span class="count" data-live-stat="users">—</span></h2>
                 <div class="d-flex flex-column gap-3">
-                  <h4 class="mb-0">Trained government ICT officers</h4>
+                  <h4 class="mb-0">Registered government ICT staff</h4>
                   <p class="mb-0">Building internal capacity through structured training, mentorship, and knowledge-transfer programs.</p>
                 </div>
               </div>
@@ -585,11 +638,7 @@
           <ul class="footer-menu list-unstyled mb-0 d-flex flex-column gap-2">
             <li><a class="link-hover fs-5 text-white" href="index.html">Home</a></li>
             <li><a class="link-hover fs-5 text-white" href="about-us.html">About Us</a></li>
-            <li><a class="link-hover fs-5 text-white" id="services" href="#services">Directories</a></li>
-            <li><a class="link-hover fs-5 text-white" href="projects.html">Initiatives</a></li>
-            <li><a class="link-hover fs-5 text-white" href="terms-and-conditions.html">Terms of Use</a></li>
-            <li><a class="link-hover fs-5 text-white" href="privacy-policy.html">Privacy & Data Policy</a></li>
-            <li><a class="link-hover fs-5 text-white" href="404.html">Error 404</a></li>
+            <li><a class="link-hover fs-5 text-white" href="/login">Letter Portal</a></li>
           </ul>
         </div>
         <div class="col-md-4 col-xl-2 mb-8 mb-xl-0">
@@ -620,7 +669,9 @@
   <script src="../assets/libs/bootstrap/dist/js/bootstrap.bundle.min.js"></script>
   <script src="../assets/libs/owl.carousel/dist/owl.carousel.min.js"></script>
   <script src="../assets/libs/aos-master/dist/aos.js"></script>
+  <script src="../assets/js/intro.js?v=sync_v5"></script>
   <script src="../assets/js/custom.js"></script>
+  <script src="../assets/js/hzsitd-live-data.js"></script>
   <!-- solar icons -->
   <script src="https://cdn.jsdelivr.net/npm/iconify-icon@1.0.8/dist/iconify-icon.min.js"></script>
 </body>

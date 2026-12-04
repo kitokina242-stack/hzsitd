@@ -31,9 +31,14 @@ interface TimelineEvent {
   created_at: string;
 }
 
+const API_BASE =
+  process.env.NEXT_PUBLIC_API_URL ||
+  process.env.NEXT_PUBLIC_BACKEND_URL ||
+  'https://letterportalbackend.onrender.com/api/v1';
+
 function VerifyContent() {
   const searchParams = useSearchParams();
-  const initialRef = searchParams.get('ref') || 'HZSITD/OUT/2026/039';
+  const initialRef = searchParams.get('ref') || '';
   const initialHash = searchParams.get('hash') || '';
 
   const [inputRef, setInputRef] = useState(initialRef);
@@ -47,13 +52,52 @@ function VerifyContent() {
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch(`http://localhost:8000/api/letters/track?ref=${encodeURIComponent(ref.trim())}`);
-      const data = await res.json();
-      if (data.success && data.letter) {
-        setLetterData(data.letter);
-        setTimeline(data.timeline || []);
+      const headers: Record<string, string> = {};
+      try {
+        const t = localStorage.getItem('hzsitd_token');
+        if (t && !t.startsWith('mock-token-')) headers.Authorization = `Bearer ${t}`;
+      } catch {}
+      const res = await fetch(
+        `${API_BASE}/letters/track/${encodeURIComponent(ref.trim())}`,
+        { headers }
+      );
+      const body = await res.json();
+      const payload = body?.data ?? body;
+      const rawLetter = payload?.letter ?? (payload?.tracking_number ? payload : null);
+
+      if (res.ok && body?.success !== false && rawLetter) {
+        setLetterData({
+          id: rawLetter.letter_id ?? rawLetter.id ?? 0,
+          reference_no: rawLetter.tracking_number ?? rawLetter.reference_no ?? ref.trim(),
+          direction: rawLetter.letter_type?.includes('inbox') ? 'INCOMING' : (rawLetter.direction ?? 'OUTGOING'),
+          subject: rawLetter.subject ?? 'Official Correspondence',
+          priority: rawLetter.priority ?? 'Routine',
+          letter_type: rawLetter.letter_type ?? 'internal_outbox',
+          status: rawLetter.status ?? 'send',
+          approval_stage: rawLetter.approval_stage ?? 'Completed',
+          created_at: rawLetter.created_at ?? '',
+          dispatched_at: rawLetter.dispatched_at ?? rawLetter.created_at ?? null,
+          verification_hash: rawLetter.verification_hash ?? null,
+          recipient_dir_name: rawLetter.recipient?.directory_name ?? rawLetter.recipient_dir_name ?? null,
+          sender_dir_name: rawLetter.sender?.directory_name ?? rawLetter.sender_dir_name ?? null,
+          endorsed_by_name: rawLetter.sender?.full_name ?? rawLetter.endorsed_by_name ?? null,
+        });
+        const rawEvents = Array.isArray(payload?.events)
+          ? payload.events
+          : Array.isArray(payload?.timeline)
+          ? payload.timeline
+          : [];
+        setTimeline(
+          rawEvents.map((ev: any) => ({
+            actor_name: ev.actor_name ?? (ev.actor_user_id ? `User #${ev.actor_user_id}` : 'System'),
+            actor_role: ev.actor_role ?? 'Ledger',
+            action: ev.action ?? ev.type ?? 'event',
+            notes: ev.notes ?? ev.detail ?? '',
+            created_at: ev.created_at ?? ev.at ?? '',
+          }))
+        );
       } else {
-        setError(data.message || 'No official correspondence record found matching this reference.');
+        setError(body?.error?.message || body?.message || 'No official correspondence record found matching this reference.');
         setLetterData(null);
       }
     } catch {
@@ -218,13 +262,13 @@ function VerifyContent() {
                     </span>
                     <div className="flex items-center gap-3">
                       <div className="w-9 h-9 rounded-xl bg-slate-100 text-slate-700 flex items-center justify-center font-bold text-xs">
-                        {letterData.endorsed_by_name?.charAt(0) || 'D'}
+                        {letterData.endorsed_by_name?.charAt(0) || '—'}
                       </div>
                       <div>
                         <div className="font-bold text-xs text-slate-900">
-                          {letterData.endorsed_by_name || 'Dr. Bezabih Alemu'}
+                          {letterData.endorsed_by_name || 'Not recorded'}
                         </div>
-                        <div className="text-[11px] text-slate-500">Head of Department, HZSITD</div>
+                        <div className="text-[11px] text-slate-500">{letterData.sender_dir_name || 'Originating Directorate'}</div>
                       </div>
                     </div>
                   </div>
@@ -234,7 +278,7 @@ function VerifyContent() {
                       Cryptographic SHA-256 Digest
                     </span>
                     <div className="p-2 bg-slate-50 rounded-lg border border-slate-200/80 font-mono text-[10px] text-slate-700 break-all">
-                      {letterData.verification_hash || 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855'}
+                      {letterData.verification_hash || 'Pending cryptographic hash'}
                     </div>
                   </div>
                 </div>

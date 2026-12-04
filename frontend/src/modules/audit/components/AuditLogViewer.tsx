@@ -67,20 +67,24 @@ const DEFAULT_AUDIT_LOGS: AuditLogItem[] = [
 ];
 
 export const AuditLogViewer: React.FC<AuditLogViewerProps> = ({ onBackToDashboard }) => {
-  const { data: remoteData } = useGetAuditLogsQuery();
+  const { data: remoteData, isLoading, isError, refetch } = useGetAuditLogsQuery();
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedEntity, setSelectedEntity] = useState<string>('all');
   const [selectedLog, setSelectedLog] = useState<AuditLogItem | null>(null);
 
-  const logs = remoteData?.data && remoteData.data.length > 0
-    ? remoteData.data
-    : DEFAULT_AUDIT_LOGS;
+  const logs: AuditLogItem[] = (remoteData?.data || []).map((log) => ({
+    ...log,
+    user_name:
+      log.user_name ||
+      (log.user ? `${log.user.first_name || ''} ${log.user.last_name || ''}`.trim() : '') ||
+      `User #${log.user_id}`,
+  }));
 
   const filteredLogs = logs.filter((log) => {
     const matchesSearch =
       (log.user_name && log.user_name.toLowerCase().includes(searchQuery.toLowerCase())) ||
       log.action.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      log.entity_id.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      String(log.entity_id).toLowerCase().includes(searchQuery.toLowerCase()) ||
       (log.details && log.details.toLowerCase().includes(searchQuery.toLowerCase()));
 
     const matchesEntity =
@@ -134,18 +138,23 @@ export const AuditLogViewer: React.FC<AuditLogViewerProps> = ({ onBackToDashboar
       {/* Filter and Search Bar */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-4 rounded-2xl border border-slate-200 shadow-sm">
         <div className="flex items-center gap-2 overflow-x-auto">
-          {['all', 'Letter', 'User', 'Directory'].map((entity) => (
+          {[
+            { id: 'all', label: 'All Entities' },
+            { id: 'Letter', label: 'Letters' },
+            { id: 'User', label: 'Users' },
+            { id: 'Directory', label: 'Directories' },
+          ].map((entity) => (
             <button
-              key={entity}
+              key={entity.id}
               type="button"
-              onClick={() => setSelectedEntity(entity)}
-              className={`px-3 py-1.5 rounded-xl text-xs font-semibold capitalize transition-colors cursor-pointer ${
-                selectedEntity === entity
+              onClick={() => setSelectedEntity(entity.id)}
+              className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
+                selectedEntity === entity.id
                   ? 'bg-slate-900 text-white'
                   : 'text-slate-600 hover:bg-slate-100'
               }`}
             >
-              {entity === 'all' ? 'All Entities' : `${entity}s`}
+              {entity.label}
             </button>
           ))}
         </div>
@@ -162,8 +171,26 @@ export const AuditLogViewer: React.FC<AuditLogViewerProps> = ({ onBackToDashboar
         </div>
       </div>
 
+      {isError && (
+        <div className="p-4 rounded-2xl border border-red-200 bg-red-50 flex items-center justify-between gap-3 text-xs text-red-700">
+          <span>Could not load audit trail logs from backend (`/audit-logs`).</span>
+          <button
+            type="button"
+            onClick={() => refetch()}
+            className="px-3 py-1.5 rounded-lg bg-white border border-red-200 font-semibold text-red-700 hover:bg-red-100 cursor-pointer"
+          >
+            Retry
+          </button>
+        </div>
+      )}
+
       {/* Audit Log Table */}
       <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+        {isLoading ? (
+          <div className="p-10 text-center text-xs text-slate-500">Loading audit logs from server...</div>
+        ) : filteredLogs.length === 0 ? (
+          <div className="p-10 text-center text-xs text-slate-500">No audit records match your filter.</div>
+        ) : (
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
             <thead className="bg-slate-50/80 border-b border-slate-200 text-slate-500 font-semibold uppercase tracking-wider text-[11px]">
@@ -216,6 +243,7 @@ export const AuditLogViewer: React.FC<AuditLogViewerProps> = ({ onBackToDashboar
             </tbody>
           </table>
         </div>
+        )}
       </div>
 
       {/* Inspect Log Modal */}

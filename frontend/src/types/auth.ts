@@ -58,6 +58,7 @@ export interface AuthState {
   refreshToken: string | null;
   user: User | null;
   isAuthenticated: boolean;
+  hydrated?: boolean;
   activeRole: UserRole;
   activeDirectoryId?: number;
 }

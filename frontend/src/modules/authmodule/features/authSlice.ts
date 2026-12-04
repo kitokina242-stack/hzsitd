@@ -1,75 +1,6 @@
 import { createSlice, PayloadAction } from '@reduxjs/toolkit';
 import { User, UserRole, AuthState } from '@/types/auth';
 
-export const PRESET_GOVERNMENT_USERS: Record<string, User> = {
-  dr_bezabih: {
-    id: 1,
-    user_id: 1,
-    employee_number: 'EMP-001',
-    first_name: 'Bezabih',
-    last_name: 'Alemu',
-    full_name: 'Dr. Bezabih Alemu',
-    username: 'dr_bezabih',
-    email: 'bezabih.alemu@hzsitd.gov.et',
-    role: 'Department Head',
-    position_title: 'Head of Department',
-    directory_id: 1,
-    directory_name: 'Executive Office',
-    account_status: 'active',
-    avatar_url: '/assets/images/profile/user-1.jpg',
-    signature_url: 'https://api.iconify.design/lucide:pen-tool.svg',
-    stamp_url: 'https://api.iconify.design/lucide:shield-check.svg'
-  },
-  eng_yohannes: {
-    id: 2,
-    user_id: 2,
-    employee_number: 'EMP-002',
-    first_name: 'Yohannes',
-    last_name: 'Haile',
-    full_name: 'Eng. Yohannes Haile',
-    username: 'eng_yohannes',
-    email: 'yohannes.haile@hzsitd.gov.et',
-    role: 'Directory Lead',
-    position_title: 'Director, Software Development & Systems',
-    directory_id: 2,
-    directory_name: 'Software Development & Systems Directorate',
-    account_status: 'active',
-    avatar_url: '/assets/images/profile/user-2.jpg'
-  },
-  almaz_t: {
-    id: 4,
-    user_id: 4,
-    employee_number: 'EMP-004',
-    first_name: 'Almaz',
-    last_name: 'Tesfaye',
-    full_name: 'Almaz Tesfaye',
-    username: 'almaz_t',
-    email: 'almaz.tesfaye@hzsitd.gov.et',
-    role: 'Officer',
-    position_title: 'Senior Systems Analysis Officer',
-    directory_id: 2,
-    directory_name: 'Software Development & Systems Directorate',
-    account_status: 'active',
-    avatar_url: '/assets/images/profile/user-3.jpg'
-  },
-  admin_solomon: {
-    id: 8,
-    user_id: 8,
-    employee_number: 'EMP-008',
-    first_name: 'Solomon',
-    last_name: 'Bekele',
-    full_name: 'Solomon Bekele',
-    username: 'admin_solomon',
-    email: 'solomon.bekele@hzsitd.gov.et',
-    role: 'System Admin',
-    position_title: 'Lead IT Systems Administrator',
-    directory_id: 1,
-    directory_name: 'Executive Office',
-    account_status: 'active',
-    avatar_url: '/assets/images/profile/user-4.jpg'
-  }
-};
-
 const getInitialToken = () => {
   if (typeof window !== 'undefined') {
     return localStorage.getItem('hzsitd_token');
@@ -98,16 +29,14 @@ const getInitialUser = (): User | null => {
   return null;
 };
 
-const initialToken = getInitialToken();
-const initialUser = getInitialUser();
-
 const initialState: AuthState = {
-  token: initialToken,
-  refreshToken: getInitialRefreshToken(),
-  user: initialUser,
-  isAuthenticated: Boolean(initialToken && initialUser),
-  activeRole: initialUser?.role || 'Officer',
-  activeDirectoryId: initialUser?.directory_id || 1
+  token: null,
+  refreshToken: null,
+  user: null,
+  isAuthenticated: false,
+  hydrated: false,
+  activeRole: 'Officer',
+  activeDirectoryId: 1,
 };
 
 export interface LoginUserPayload {
@@ -156,6 +85,20 @@ export const authSlice = createSlice({
   name: 'auth',
   initialState,
   reducers: {
+    hydrateAuth: (state) => {
+      const token = getInitialToken();
+      const refreshToken = getInitialRefreshToken();
+      const user = getInitialUser();
+      state.token = token;
+      state.refreshToken = refreshToken;
+      state.user = user;
+      state.isAuthenticated = Boolean(token && user);
+      if (user) {
+        state.activeRole = user.role || 'Officer';
+        state.activeDirectoryId = user.directory_id || 1;
+      }
+      state.hydrated = true;
+    },
     setCredentials: (
       state,
       action: PayloadAction<{
@@ -188,6 +131,7 @@ export const authSlice = createSlice({
         }
       }
       state.isAuthenticated = Boolean(state.token);
+      state.hydrated = true;
     },
     tokenRefreshed: (
       state,
@@ -238,17 +182,33 @@ export const authSlice = createSlice({
     setActiveDirectoryId: (state, action: PayloadAction<number>) => {
       state.activeDirectoryId = action.payload;
     },
-    switchPresetUser: (state, action: PayloadAction<keyof typeof PRESET_GOVERNMENT_USERS>) => {
-      const preset = PRESET_GOVERNMENT_USERS[action.payload];
-      if (preset) {
-        state.user = preset;
-        state.token = `mock-token-${preset.username}`;
-        state.activeRole = preset.role;
-        state.activeDirectoryId = preset.directory_id;
-        state.isAuthenticated = true;
+    switchAssignedRole: (
+      state,
+      action: PayloadAction<{
+        role_id?: number;
+        role_name?: string;
+        directory_id?: number;
+        directory_name?: string;
+      }>
+    ) => {
+      const mapped = mapBackendRoleToUserRole(action.payload.role_id, action.payload.role_name);
+      state.activeRole = mapped;
+      if (action.payload.directory_id) {
+        state.activeDirectoryId = action.payload.directory_id;
+      }
+      if (state.user) {
+        state.user.role = mapped;
+        if (action.payload.role_name) {
+          state.user.position_title = action.payload.role_name;
+        }
+        if (action.payload.directory_id) {
+          state.user.directory_id = action.payload.directory_id;
+        }
+        if (action.payload.directory_name) {
+          state.user.directory_name = action.payload.directory_name;
+        }
         if (typeof window !== 'undefined') {
-          localStorage.setItem('hzsitd_token', state.token);
-          localStorage.setItem('hzsitd_user', JSON.stringify(preset));
+          localStorage.setItem('hzsitd_user', JSON.stringify(state.user));
         }
       }
     },
@@ -266,6 +226,7 @@ export const authSlice = createSlice({
       state.token = null;
       state.refreshToken = null;
       state.isAuthenticated = false;
+      state.hydrated = true;
       state.activeDirectoryId = undefined;
       if (typeof window !== 'undefined') {
         localStorage.removeItem('hzsitd_token');
@@ -277,12 +238,13 @@ export const authSlice = createSlice({
 });
 
 export const {
+  hydrateAuth,
   setCredentials,
   tokenRefreshed,
   setUser,
   updateUserProfile,
   setActiveDirectoryId,
-  switchPresetUser,
+  switchAssignedRole,
   setActiveRole,
   logout
 } = authSlice.actions;

@@ -4,6 +4,7 @@ import React, { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { X, User, Lock, Mail, Phone, Shield, Check, AlertCircle, LogOut } from 'lucide-react';
 import { useAppDispatch, useAppSelector } from '@/store';
+import { apiSlice } from '@/store/apiSlice';
 import { logout, updateUserProfile } from '@/modules/authmodule/features/authSlice';
 import { useUpdateMeMutation, useChangePasswordMutation } from '@/modules/authmodule/services/authApi';
 
@@ -109,7 +110,14 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({ isOpen, onCl
   };
 
   const handleLogout = () => {
+    try {
+      localStorage.removeItem('hzsitd_token');
+      localStorage.removeItem('hzsitd_user');
+      localStorage.removeItem('hzsitd_refresh_token');
+      sessionStorage.clear();
+    } catch {}
     dispatch(logout());
+    dispatch(apiSlice.util.resetApiState());
     onClose();
     router.push('/login');
   };

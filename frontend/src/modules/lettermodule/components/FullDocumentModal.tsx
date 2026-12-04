@@ -12,6 +12,11 @@ import {
 import {
   useLtrGetLetterTimelineQuery,
   useLtrGetTemplateHtmlQuery,
+  useLtrReceiveLetterMutation,
+  useLtrCloseLetterMutation,
+  useLtrArchiveLetterMutation,
+  useLtrUnarchiveLetterMutation,
+  getApiError,
 } from '../services/letters.api';
 import {
   useGetSignaturesQuery,
@@ -99,8 +104,13 @@ export const FullDocumentModal: React.FC<FullDocumentModalProps> = ({
   const { data: templatesResp } = useGetTemplatesQuery(undefined, { skip: !isOpen });
 
   const [executeAction, { isLoading: isActionLoading }] = useExecuteLetterActionMutation();
+  const [receiveLetterApi, { isLoading: isReceiving }] = useLtrReceiveLetterMutation();
+  const [closeLetterApi, { isLoading: isClosing }] = useLtrCloseLetterMutation();
+  const [archiveLetterApi, { isLoading: isArchiving }] = useLtrArchiveLetterMutation();
+  const [unarchiveLetterApi, { isLoading: isUnarchiving }] = useLtrUnarchiveLetterMutation();
   const [addComment, { isLoading: isCommentLoading }] = useAddLetterCommentMutation();
   const [attachFiles, { isLoading: isAttaching }] = useAttachFilesToLetterMutation();
+  const [statusFeedback, setStatusFeedback] = useState('');
 
   const letter = letterData?.letter;
 
@@ -878,7 +888,90 @@ export const FullDocumentModal: React.FC<FullDocumentModalProps> = ({
             )}
           </div>
 
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-2.5 flex-wrap">
+            {statusFeedback && (
+              <span className="text-xs font-medium text-rose-600">{statusFeedback}</span>
+            )}
+
+            {/* Real Backend Status Actions */}
+            {letter?.api_status === 'send' &&
+              currentUser?.id &&
+              Number(letter.received_by ?? letter.recipient?.user_id) === Number(currentUser.id) && (
+                <button
+                  type="button"
+                  disabled={isReceiving}
+                  onClick={async () => {
+                    setStatusFeedback('');
+                    try {
+                      await receiveLetterApi(letterId).unwrap();
+                    } catch (err) {
+                      setStatusFeedback(getApiError(err).message);
+                    }
+                  }}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs transition shadow-xs cursor-pointer disabled:opacity-50"
+                >
+                  <CheckCircle2 className="w-4 h-4" />
+                  <span>{isReceiving ? 'Marking…' : 'Mark as Received'}</span>
+                </button>
+              )}
+
+            {(letter?.api_status === 'received' || letter?.api_status === 'responded') && (
+              <button
+                type="button"
+                disabled={isClosing}
+                onClick={async () => {
+                  setStatusFeedback('');
+                  try {
+                    await closeLetterApi({ letter_id: letterId }).unwrap();
+                  } catch (err) {
+                    setStatusFeedback(getApiError(err).message);
+                  }
+                }}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-900 text-white font-bold text-xs transition shadow-xs cursor-pointer disabled:opacity-50"
+              >
+                <Check className="w-4 h-4" />
+                <span>{isClosing ? 'Closing…' : 'Close Letter'}</span>
+              </button>
+            )}
+
+            {letter?.api_status === 'closed' && (
+              <button
+                type="button"
+                disabled={isArchiving}
+                onClick={async () => {
+                  setStatusFeedback('');
+                  try {
+                    await archiveLetterApi(letterId).unwrap();
+                  } catch (err) {
+                    setStatusFeedback(getApiError(err).message);
+                  }
+                }}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs transition shadow-xs cursor-pointer disabled:opacity-50"
+              >
+                <Check className="w-4 h-4" />
+                <span>{isArchiving ? 'Archiving…' : 'Archive Letter'}</span>
+              </button>
+            )}
+
+            {letter?.api_status === 'archived' && (
+              <button
+                type="button"
+                disabled={isUnarchiving}
+                onClick={async () => {
+                  setStatusFeedback('');
+                  try {
+                    await unarchiveLetterApi(letterId).unwrap();
+                  } catch (err) {
+                    setStatusFeedback(getApiError(err).message);
+                  }
+                }}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-800 font-bold text-xs transition cursor-pointer disabled:opacity-50"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>{isUnarchiving ? 'Restoring…' : 'Unarchive Letter'}</span>
+              </button>
+            )}
+
             {currentUser?.role === 'Department Head' &&
               letter?.approval_stage === 'Department Head Endorsement' && (
                 <button

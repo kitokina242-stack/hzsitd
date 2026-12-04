@@ -49,6 +49,7 @@ export interface Permission {
 }
 
 export const securityAssetsApi = apiSlice.injectEndpoints({
+  overrideExisting: true,
   endpoints: (builder) => ({
     // Stamps
     getStamps: builder.query<{ success: boolean; data: Stamp[] }, void>({
@@ -263,8 +264,12 @@ export const securityAssetsApi = apiSlice.injectEndpoints({
       query: () => '/roles',
       providesTags: ['Roles'],
     }),
+    getRolePermissions: builder.query<{ success: boolean; data: Permission[] }, number>({
+      query: (roleId) => `/roles/${roleId}/permissions`,
+      providesTags: (_res, _err, roleId) => [{ type: 'Roles', id: roleId }, 'Permissions'],
+    }),
     getPermissions: builder.query<{ success: boolean; data: Permission[] }, void>({
-      query: () => '/permissions',
+      query: () => '/permissions?limit=100',
       providesTags: ['Permissions'],
     }),
     assignRolePermission: builder.mutation<
@@ -276,7 +281,17 @@ export const securityAssetsApi = apiSlice.injectEndpoints({
         method: 'POST',
         body: { permission_id },
       }),
-      invalidatesTags: ['Roles', 'Permissions'],
+      invalidatesTags: (_res, _err, { role_id }) => ['Roles', { type: 'Roles', id: role_id }, 'Permissions'],
+    }),
+    revokeRolePermission: builder.mutation<
+      { success: boolean; message: string },
+      { role_id: number; permission_id: number }
+    >({
+      query: ({ role_id, permission_id }) => ({
+        url: `/roles/${role_id}/permissions/${permission_id}`,
+        method: 'DELETE',
+      }),
+      invalidatesTags: (_res, _err, { role_id }) => ['Roles', { type: 'Roles', id: role_id }, 'Permissions'],
     }),
   }),
 });
@@ -297,6 +312,8 @@ export const {
   useDeleteTemplateMutation,
   useUploadTemplateFileMutation,
   useGetRolesQuery,
+  useGetRolePermissionsQuery,
   useGetPermissionsQuery,
   useAssignRolePermissionMutation,
+  useRevokeRolePermissionMutation,
 } = securityAssetsApi;

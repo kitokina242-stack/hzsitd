@@ -28,7 +28,11 @@ interface Props {
 
 function Thumb({ src }: { src?: string | null }) {
   const [failed, setFailed] = useState(false);
-  useEffect(() => setFailed(false), [src]);
+  const [loaded, setLoaded] = useState(false);
+  useEffect(() => {
+    setFailed(false);
+    setLoaded(false);
+  }, [src]);
 
   if (!src || failed) {
     return (
@@ -38,13 +42,17 @@ function Thumb({ src }: { src?: string | null }) {
     );
   }
   return (
-    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-white p-0.5 overflow-hidden shadow-2xs">
+    <span className="relative flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-slate-100/70 p-0.5 overflow-hidden shadow-2xs">
+      {!loaded && (
+        <span className="absolute inset-0 animate-pulse bg-slate-200/70" aria-hidden="true" />
+      )}
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img
         src={src}
         alt=""
+        onLoad={() => setLoaded(true)}
         onError={() => setFailed(true)}
-        className="h-full w-full object-contain"
+        className={`h-full w-full object-contain transition-opacity duration-150 ${loaded ? 'opacity-100' : 'opacity-0'}`}
       />
     </span>
   );

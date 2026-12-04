@@ -82,6 +82,7 @@ export interface Letter {
   external_recipient_org?: string;
   external_recipient_address?: string;
   status: LetterStatus;
+  api_status?: 'send' | 'received' | 'responded' | 'closed' | 'archived' | string;
   approval_stage: ApprovalStage;
   digital_signature?: string;
   signature_type?: 'PROFILE' | 'DRAWN' | 'UPLOADED';

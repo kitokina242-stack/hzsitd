@@ -29,7 +29,7 @@ export const DirectoriesManager: React.FC<DirectoriesManagerProps> = ({
   const activeRole = useAppSelector((state) => state.auth.activeRole);
   const isAdmin = activeRole === 'System Admin' || activeRole === 'Department Head';
 
-  const { data: remoteData, isLoading, refetch } = useGetDirectoriesListQuery();
+  const { data: remoteData, isLoading, isError, refetch } = useGetDirectoriesListQuery();
   const [createDirectoryApi, { isLoading: isCreating }] = useCreateDirectoryMutation();
   const [updateDirectoryApi] = useUpdateDirectoryMutation();
   const [deactivateApi] = useDeactivateDirectoryMutation();
@@ -212,7 +212,29 @@ export const DirectoriesManager: React.FC<DirectoriesManagerProps> = ({
         </div>
       </div>
 
+      {isError && (
+        <div className="p-4 rounded-2xl border border-red-200 bg-red-50 flex items-center justify-between text-xs text-red-700">
+          <span>Could not load directorates from backend (`/directories`).</span>
+          <button
+            type="button"
+            onClick={() => refetch()}
+            className="px-3 py-1 rounded-lg bg-white border border-red-200 font-semibold cursor-pointer"
+          >
+            Retry
+          </button>
+        </div>
+      )}
+
       {/* Directorates Grid */}
+      {isLoading ? (
+        <div className="p-10 text-center bg-white rounded-2xl border border-slate-200 text-xs text-slate-500">
+          Loading directorates from server...
+        </div>
+      ) : filteredDirectories.length === 0 ? (
+        <div className="p-10 text-center bg-white rounded-2xl border border-slate-200 text-xs text-slate-500">
+          No active directorates found on backend.
+        </div>
+      ) : (
       <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
         {filteredDirectories.map((dir) => (
           <div
@@ -281,6 +303,7 @@ export const DirectoriesManager: React.FC<DirectoriesManagerProps> = ({
           </div>
         ))}
       </div>
+      )}
 
       {/* Create Directorate Modal */}
       {isModalOpen && (

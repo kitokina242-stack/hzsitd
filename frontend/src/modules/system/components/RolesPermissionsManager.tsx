@@ -2,7 +2,16 @@
 
 import React, { useState } from 'react';
 import { Shield, Key, Plus, Search, ArrowLeft, CheckCircle2, Lock, UserCheck, Check, AlertCircle, X } from 'lucide-react';
-import { useGetRolesQuery, useGetPermissionsQuery, useAssignRolePermissionMutation, Role, Permission } from '@/modules/lettermodule/services/securityAssetsApi';
+import {
+  useGetRolesQuery,
+  useGetRolePermissionsQuery,
+  useGetPermissionsQuery,
+  useAssignRolePermissionMutation,
+  useRevokeRolePermissionMutation,
+  Role,
+  Permission,
+} from '@/modules/lettermodule/services/securityAssetsApi';
+import { getApiError } from '@/modules/lettermodule/services/letters.api';
 
 interface RolesPermissionsManagerProps {
   onBackToDashboard: () => void;
@@ -43,49 +52,49 @@ const DEFAULT_PERMISSIONS: Permission[] = [
 ];
 
 export const RolesPermissionsManager: React.FC<RolesPermissionsManagerProps> = ({ onBackToDashboard }) => {
-  const { data: remoteRoles } = useGetRolesQuery();
-  const { data: remotePermissions } = useGetPermissionsQuery();
-  const [assignApi] = useAssignRolePermissionMutation();
+  const { data: remoteRoles, isLoading: isRolesLoading, isError: isRolesError } = useGetRolesQuery();
+  const { data: remotePermissions, isLoading: isPermsLoading, isError: isPermsError } = useGetPermissionsQuery();
+  const [assignApi, { isLoading: isAssigning }] = useAssignRolePermissionMutation();
+  const [revokeApi, { isLoading: isRevoking }] = useRevokeRolePermissionMutation();
 
   const [selectedRoleId, setSelectedRoleId] = useState<number>(1);
   const [searchQuery, setSearchQuery] = useState('');
+  const [actionFeedback, setActionFeedback] = useState<string | null>(null);
 
-  // Local assignment map for instant responsive UI and offline fallback
-  // Maps role_id -> Set of permission_codes
-  const [rolePermMap, setRolePermMap] = useState<Record<number, string[]>>({
-    1: ['letter.create', 'letter.sign', 'letter.seal', 'letter.archive', 'chat.send', 'audit.view'],
-    2: ['letter.create', 'letter.sign', 'chat.send'],
-    3: ['letter.create', 'chat.send'],
-    4: ['letter.create', 'chat.send', 'users.manage', 'directories.manage', 'audit.view'],
+  const rolesList: Role[] = remoteRoles?.data || [];
+  const permissionsList: Permission[] = remotePermissions?.data || [];
+
+  const activeRole = rolesList.find((r) => r.role_id === selectedRoleId) || rolesList[0] || DEFAULT_ROLES[0];
+  const {
+    data: activeRolePermsData,
+    isLoading: isRolePermsLoading,
+    refetch: refetchRolePerms,
+  } = useGetRolePermissionsQuery(activeRole.role_id, {
+    skip: rolesList.length === 0,
   });
 
-  const rolesList: Role[] =
-    remoteRoles?.data && remoteRoles.data.length > 0 ? remoteRoles.data : DEFAULT_ROLES;
-
-  const permissionsList: Permission[] =
-    remotePermissions?.data && remotePermissions.data.length > 0 ? remotePermissions.data : DEFAULT_PERMISSIONS;
-
-  const activeRole = rolesList.find((r) => r.role_id === selectedRoleId) || rolesList[0];
-  const activePerms = rolePermMap[activeRole.role_id] || [];
+  const activePerms = (activeRolePermsData?.data || []).map((p) => p.permission_code);
+  const [rolePermMap] = useState<Record<number, string[]>>({});
 
   const handleTogglePermission = async (perm: Permission) => {
+    setActionFeedback(null);
     const isGranted = activePerms.includes(perm.permission_code);
-    const updated = isGranted
-      ? activePerms.filter((c) => c !== perm.permission_code)
-      : [...activePerms, perm.permission_code];
-
-    setRolePermMap((prev) => ({
-      ...prev,
-      [activeRole.role_id]: updated,
-    }));
 
     try {
-      await assignApi({
-        role_id: activeRole.role_id,
-        permission_id: perm.permission_id,
-      }).unwrap();
-    } catch {
-      // Local state is already updated for offline/server resilience
+      if (isGranted) {
+        await revokeApi({
+          role_id: activeRole.role_id,
+          permission_id: perm.permission_id,
+        }).unwrap();
+      } else {
+        await assignApi({
+          role_id: activeRole.role_id,
+          permission_id: perm.permission_id,
+        }).unwrap();
+      }
+      refetchRolePerms();
+    } catch (err) {
+      setActionFeedback(getApiError(err).message);
     }
   };
 
@@ -127,6 +136,23 @@ export const RolesPermissionsManager: React.FC<RolesPermissionsManagerProps> = (
         </div>
       </div>
 
+      {(isRolesError || isPermsError || actionFeedback) && (
+        <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-800 font-medium flex items-center justify-between gap-3">
+          <span>
+            {actionFeedback || 'Could not load complete RBAC roles/permissions from backend.'}
+          </span>
+          {actionFeedback && (
+            <button
+              type="button"
+              onClick={() => setActionFeedback(null)}
+              className="text-amber-700 hover:text-amber-950 font-bold"
+            >
+              ✕
+            </button>
+          )}
+        </div>
+      )}
+
       {/* Main Grid: Roles List + Permissions Matrix */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Left Column: Roles Selector */}
@@ -134,10 +160,21 @@ export const RolesPermissionsManager: React.FC<RolesPermissionsManagerProps> = (
           <h2 className="text-xs font-bold uppercase tracking-wider text-slate-400 px-1">
             System Roles Roster
           </h2>
+          {isRolesLoading ? (
+            <div className="p-6 bg-white rounded-2xl border border-slate-200 text-xs text-slate-500">
+              Loading roles from server...
+            </div>
+          ) : rolesList.length === 0 ? (
+            <div className="p-6 bg-white rounded-2xl border border-slate-200 text-xs text-slate-500">
+              No roles configured on backend.
+            </div>
+          ) : (
           <div className="space-y-2">
             {rolesList.map((role) => {
               const isSelected = role.role_id === activeRole.role_id;
-              const grantedCount = (rolePermMap[role.role_id] || []).length;
+              const grantedCount = isSelected
+                ? activePerms.length
+                : (rolePermMap[role.role_id] || role.permissions || []).length;
               return (
                 <button
                   key={role.role_id}
@@ -151,21 +188,18 @@ export const RolesPermissionsManager: React.FC<RolesPermissionsManagerProps> = (
                 >
                   <div className="flex items-start justify-between gap-2">
                     <span className="text-sm font-bold text-slate-900">{role.role_name}</span>
-                    <span
-                      className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                        isSelected
-                          ? 'bg-amber-200 text-amber-900'
-                          : 'bg-slate-100 text-slate-600'
-                      }`}
-                    >
-                      {grantedCount} perms
-                    </span>
+                    {isSelected && (
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-200 text-amber-900">
+                        {isRolePermsLoading ? '…' : `${grantedCount} perms`}
+                      </span>
+                    )}
                   </div>
                   <p className="text-xs text-slate-500 mt-1 line-clamp-2">{role.description}</p>
                 </button>
               );
             })}
           </div>
+          )}
         </div>
 
         {/* Right Column: Permissions Matrix for Active Role */}
@@ -177,11 +211,11 @@ export const RolesPermissionsManager: React.FC<RolesPermissionsManagerProps> = (
                   Permissions Matrix: {activeRole.role_name}
                 </span>
                 <span className="text-xs px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-bold">
-                  {activePerms.length} Active
+                  {isRolePermsLoading ? 'Loading…' : `${activePerms.length} Active`}
                 </span>
               </div>
               <p className="text-xs text-slate-500 mt-0.5">
-                Toggle capabilities granted to civil servants holding this role.
+                {isAssigning || isRevoking ? 'Updating role permission…' : 'Toggle capabilities for civil servants holding this role.'}
               </p>
             </div>
 
@@ -197,6 +231,11 @@ export const RolesPermissionsManager: React.FC<RolesPermissionsManagerProps> = (
             </div>
           </div>
 
+          {isPermsLoading ? (
+            <div className="p-8 bg-white rounded-2xl border border-slate-200 text-center text-xs text-slate-500">
+              Loading permissions from server...
+            </div>
+          ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             {filteredPermissions.map((perm) => {
               const hasPerm = activePerms.includes(perm.permission_code);
@@ -236,6 +275,7 @@ export const RolesPermissionsManager: React.FC<RolesPermissionsManagerProps> = (
               );
             })}
           </div>
+          )}
         </div>
       </div>
     </div>

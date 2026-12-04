@@ -4,14 +4,20 @@ import React, { useState, useEffect, useMemo } from 'react';
 import Image from 'next/image';
 import { useRouter } from 'next/navigation';
 import { useAppSelector, useAppDispatch } from '@/store';
+import { apiSlice } from '@/store/apiSlice';
 import { logout } from '@/modules/authmodule/features/authSlice';
 import {
-  useGetStatsQuery,
   useGetLettersQuery,
   useExecuteLetterActionMutation,
   WorkflowAction,
 } from '../services/letterApi';
 import { useGetDirectoriesQuery, useGetUsersQuery } from '@/modules/authmodule/services/authApi';
+import {
+  useGetRoleAssignmentsQuery,
+  useGetRolesListQuery,
+} from '@/modules/users/services/userManagementApi';
+import { useGetAuditLogsQuery } from '@/modules/audit/services/auditApi';
+import { User, UserRole } from '@/types/auth';
 import { mergeDirectories } from '@/modules/directories/constants/directories';
 import { Letter } from '@/types/letter';
 import { MetricCard } from '../components/MetricCard';
@@ -132,16 +138,25 @@ export const LetterDashboardLayout: React.FC = () => {
   useSocket(); // Real-time socket listeners & RTK cache invalidation
 
   const router = useRouter();
+  const [hasMounted, setHasMounted] = useState(false);
+  const isHydrated = useAppSelector((state) => state.auth.hydrated);
   const isAuthenticated = useAppSelector((state) => state.auth.isAuthenticated);
   const activeRole = useAppSelector((state) => state.auth.activeRole);
   const currentUser = useAppSelector((state) => state.auth.user);
+  const isSocketConnected = useAppSelector((state) => state.message.isConnected);
   const dispatch = useAppDispatch();
 
   useEffect(() => {
-    if (!isAuthenticated) {
+    setHasMounted(true);
+  }, []);
+
+  const isClientReady = hasMounted && Boolean(isHydrated);
+
+  useEffect(() => {
+    if (isClientReady && !isAuthenticated) {
       router.replace('/login');
     }
-  }, [isAuthenticated, router]);
+  }, [isClientReady, isAuthenticated, router]);
 
   const handleLogout = () => {
     try {
@@ -151,6 +166,7 @@ export const LetterDashboardLayout: React.FC = () => {
       sessionStorage.clear();
     } catch (e) {}
     dispatch(logout());
+    dispatch(apiSlice.util.resetApiState());
     router.push('/login');
   };
 
@@ -196,13 +212,26 @@ export const LetterDashboardLayout: React.FC = () => {
     setSelectedDirId(null);
   }, [currentUser?.id, currentUser?.username]);
 
-  const { data: statsData } = useGetStatsQuery();
-  const { data: lettersData, isLoading: isLettersLoading } = useGetLettersQuery({
-    tab: currentNav === 'inbox' ? 'inbox' : currentNav === 'sent' ? 'sent' : currentNav === 'drafts' ? 'drafts' : currentNav === 'archived' ? 'archived' : 'all',
-    search: searchQuery,
+  const shouldSkipQueries = !isClientReady || !isAuthenticated;
+  const { data: lettersData, isLoading: isLettersLoading } = useGetLettersQuery(
+    {
+      tab: currentNav === 'inbox' ? 'inbox' : currentNav === 'sent' ? 'sent' : currentNav === 'drafts' ? 'drafts' : currentNav === 'archived' ? 'archived' : 'all',
+      search: searchQuery,
+    },
+    { skip: shouldSkipQueries }
+  );
+  const { data: dirsData } = useGetDirectoriesQuery(undefined, { skip: shouldSkipQueries });
+  const { data: usersData } = useGetUsersQuery(undefined, { skip: shouldSkipQueries });
+  const { data: rolesListData } = useGetRolesListQuery(undefined, {
+    skip: shouldSkipQueries || activeRole !== 'System Admin',
   });
-  const { data: dirsData } = useGetDirectoriesQuery();
-  const { data: usersData } = useGetUsersQuery();
+  const { data: roleAssignmentsData } = useGetRoleAssignmentsQuery(undefined, {
+    skip: shouldSkipQueries || activeRole !== 'System Admin',
+  });
+  const { data: auditSummaryData } = useGetAuditLogsQuery(
+    { limit: 1 },
+    { skip: shouldSkipQueries || !canAccessAudit }
+  );
   const [executeAction] = useExecuteLetterActionMutation();
 
   const [dirsUpdateTick, setDirsUpdateTick] = useState(0);
@@ -212,13 +241,58 @@ export const LetterDashboardLayout: React.FC = () => {
     return () => window.removeEventListener('hzsitd_directories_updated', handleUpdate);
   }, []);
 
-  const stats = statsData?.stats;
   const allLetters = lettersData?.letters || lettersData?.data || [];
+  const stats = useMemo(
+    () => ({
+      totalLetters: allLetters.length,
+      inboxCount: allLetters.filter((l) => l.direction === 'INCOMING').length,
+      sentCount: allLetters.filter((l) => l.direction === 'OUTGOING' && l.status !== 'Draft').length,
+      pendingCount: allLetters.filter((l) => l.status === 'Under Review' || l.status === 'Pending Department Head').length,
+      urgentLetters: allLetters.filter((l) => l.priority === 'Urgent' || l.priority === 'Confidential').length,
+      archivedLetters: allLetters.filter((l) => l.status === 'Archived').length,
+    }),
+    [allLetters]
+  );
   const directories = useMemo(
     () => mergeDirectories(dirsData?.directories || dirsData?.data),
     [dirsData, dirsUpdateTick]
   );
-  const allStaffUsers = usersData?.users || usersData?.data || [];
+  const allStaffUsers: User[] = useMemo(() => {
+    const rawUsers = usersData?.users || usersData?.data || [];
+    const rolesById = new Map<number, string>(
+      (rolesListData?.data || []).map((r) => [Number(r.role_id), r.role_name])
+    );
+    const assignByUser = new Map<number, { role_id: number; directory_id: number }>();
+    (roleAssignmentsData?.data || []).forEach((a) => {
+      if (a.is_active && !assignByUser.has(Number(a.user_id))) {
+        assignByUser.set(Number(a.user_id), {
+          role_id: Number(a.role_id),
+          directory_id: Number(a.directory_id),
+        });
+      }
+    });
+
+    return rawUsers.map((u) => {
+      const uid = Number(u.user_id ?? u.id);
+      const assign = assignByUser.get(uid);
+      const roleName = assign ? rolesById.get(assign.role_id) : undefined;
+      if (!roleName) return u;
+      const lower = roleName.toLowerCase();
+      const mappedRole: UserRole = lower.includes('admin')
+        ? 'System Admin'
+        : lower.includes('head')
+        ? 'Department Head'
+        : lower.includes('director') || lower.includes('lead')
+        ? 'Directory Lead'
+        : 'Officer';
+      return {
+        ...u,
+        role: mappedRole,
+        position_title: roleName,
+        directory_id: u.directory_id ?? assign?.directory_id,
+      };
+    });
+  }, [usersData?.users, usersData?.data, rolesListData?.data, roleAssignmentsData?.data]);
 
   // Filtered queues
   const awaitingEndorsement = allLetters.filter(
@@ -346,7 +420,7 @@ export const LetterDashboardLayout: React.FC = () => {
 
   const selectedDir = directories.find((d) => d.id === selectedDirId);
 
-  if (!isAuthenticated) {
+  if (!isClientReady || !isAuthenticated) {
     return (
       <div className="flex h-screen w-screen items-center justify-center bg-slate-900 font-sans text-xs font-semibold text-slate-300">
         <div className="flex flex-col items-center gap-3">
@@ -1277,31 +1351,31 @@ export const LetterDashboardLayout: React.FC = () => {
       </aside>
 
       {/* 2. Main Application Viewport */}
-      <div className="flex-1 flex flex-col overflow-hidden">
+      <div className="flex-1 min-w-0 flex flex-col overflow-hidden">
         {/* Topbar Header */}
-        <header className="h-16 bg-white border-b border-slate-200 px-8 flex items-center justify-between flex-shrink-0 z-10">
+        <header className="h-16 bg-white border-b border-slate-200 px-4 lg:px-6 flex items-center justify-between gap-3 flex-shrink-0 z-10 min-w-0">
           {/* Breadcrumb Navigation */}
-          <div className="flex items-center gap-2 text-xs font-medium text-slate-500">
+          <div className="flex items-center gap-2 text-xs font-medium text-slate-500 min-w-0 truncate">
             <button
               type="button"
               onClick={() => {
                 setCurrentNav('dashboard');
                 setSelectedDirId(null);
               }}
-              className="hover:text-slate-900 transition font-semibold"
+              className="hover:text-slate-900 transition font-semibold flex-shrink-0"
             >
               Portal
             </button>
-            <span>/</span>
-            <span className="text-slate-900 font-bold">
+            <span className="flex-shrink-0">/</span>
+            <span className="text-slate-900 font-bold truncate">
               {currentNav === 'dashboard' ? 'Dashboard' : pageTitle}
             </span>
           </div>
 
           {/* Right Topbar Actions */}
-          <div className="flex items-center gap-4">
+          <div className="flex items-center gap-2.5 lg:gap-3 flex-shrink-0">
             {/* Search Input with Ctrl K */}
-            <div className="relative w-72">
+            <div className="relative w-48 xl:w-64">
               <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
@@ -1310,15 +1384,25 @@ export const LetterDashboardLayout: React.FC = () => {
                 onChange={(e) => setSearchQuery(e.target.value)}
                 className="w-full pl-9 pr-14 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-xs focus:ring-2 focus:ring-slate-900 focus:outline-none transition"
               />
-              <kbd className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[10px] font-mono font-bold bg-white border border-slate-200 px-1.5 py-0.5 rounded text-slate-400 shadow-2xl">
+              <kbd className="hidden xl:inline-block absolute right-2.5 top-1/2 -translate-y-1/2 text-[10px] font-mono font-bold bg-white border border-slate-200 px-1.5 py-0.5 rounded text-slate-400 shadow-2xl">
                 Ctrl K
               </kbd>
             </div>
 
             {/* Connection Status Indicator */}
-            <div className="flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-xs font-semibold text-emerald-700">
-              <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-              <span>Connected</span>
+            <div
+              className={`hidden xl:flex items-center gap-2 px-3 py-1 rounded-full border text-xs font-semibold ${
+                isSocketConnected
+                  ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                  : 'bg-amber-50 border-amber-200 text-amber-700'
+              }`}
+            >
+              <span
+                className={`w-2 h-2 rounded-full ${
+                  isSocketConnected ? 'bg-emerald-500 animate-pulse' : 'bg-amber-500'
+                }`}
+              />
+              <span>{isSocketConnected ? 'Connected' : 'Standby'}</span>
             </div>
 
             {/* Real-time Internal Directives Messaging */}
@@ -1441,7 +1525,7 @@ export const LetterDashboardLayout: React.FC = () => {
                         title="Zonal Correspondence"
                         value={stats?.totalLetters || allLetters.length}
                         iconSrc="/animated-icons/wired-outline-12-layers-in-reveal.webp"
-                        trendText="Across 9 Active Directorates"
+                        trendText={`Across ${directories.length} Active Directorate${directories.length === 1 ? '' : 's'}`}
                         trendType="up"
                       />
                       <MetricCard
@@ -1539,7 +1623,7 @@ export const LetterDashboardLayout: React.FC = () => {
                         title="Technological Directorates"
                         value={directories.length}
                         iconSrc="/animated-icons/wired-outline-120-folder-in-reveal.webp"
-                        trendText="All 9 Online"
+                        trendText={`${directories.filter((d) => d.is_active !== false).length} Active on Server`}
                         trendType="up"
                       />
                       <MetricCard
@@ -1551,7 +1635,7 @@ export const LetterDashboardLayout: React.FC = () => {
                       />
                       <MetricCard
                         title="Audit Events Logged"
-                        value={allLetters.length * 3 + 12}
+                        value={auditSummaryData?.meta?.total ?? auditSummaryData?.data?.length ?? 0}
                         iconSrc="/animated-icons/wired-outline-12-layers-in-reveal.webp"
                         trendText="Immutable Trail"
                         trendType="up"
@@ -2413,7 +2497,7 @@ export const LetterDashboardLayout: React.FC = () => {
                         <div className="p-4 bg-amber-50 border border-amber-200 rounded-2xl flex items-center gap-3 text-xs text-amber-900 font-semibold shadow-sm">
                           <AlertTriangle className="w-5 h-5 text-amber-600 flex-shrink-0" />
                           <div>
-                            <span className="font-bold">Supervisory Feedback Required:</span> Eng. Yohannes Haile returned draft letters with revision notes. Click &ldquo;Inspect&rdquo; to review notes and resubmit for clearance.
+                            <span className="font-bold">Supervisory Feedback Required:</span> Your directory supervisor returned draft letters with revision notes. Click &ldquo;Inspect&rdquo; to review notes and resubmit for clearance.
                           </div>
                         </div>
                       )}
@@ -2494,7 +2578,7 @@ export const LetterDashboardLayout: React.FC = () => {
                                             handleQuickAction(
                                               l.id,
                                               'submit_to_lead',
-                                              'Draft finalized by Almaz Tesfaye and submitted for supervisory clearance.'
+                                              `Draft finalized by ${currentUser?.full_name || 'Officer'} and submitted for supervisory clearance.`
                                             )
                                           }
                                           className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 text-white font-bold hover:bg-emerald-700 transition shadow-xs"
@@ -2573,6 +2657,8 @@ export const LetterDashboardLayout: React.FC = () => {
                                   className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
                                     user.role === 'Department Head'
                                       ? 'bg-red-100 text-red-800'
+                                      : user.role === 'System Admin'
+                                      ? 'bg-purple-100 text-purple-800'
                                       : user.role === 'Directory Lead'
                                       ? 'bg-blue-100 text-blue-800'
                                       : 'bg-emerald-100 text-emerald-800'
@@ -2602,10 +2688,11 @@ export const LetterDashboardLayout: React.FC = () => {
 
                       <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm space-y-4">
                         <div className="space-y-3">
-                          {allLetters.slice(0, 8).map((l, idx) => (
+                          {allLetters.slice(0, 8).map((l) => (
                             <div
-                              key={idx}
-                              className="flex items-center justify-between p-3 rounded-xl bg-slate-50 border border-slate-100"
+                              key={l.id}
+                              onClick={() => setFullDocLetterId(l.id)}
+                              className="flex items-center justify-between p-3 rounded-xl bg-slate-50 border border-slate-100 hover:bg-emerald-50/50 hover:border-emerald-200 cursor-pointer transition"
                             >
                               <div className="flex items-center gap-3">
                                 <ShieldCheck className="w-4 h-4 text-emerald-600" />
@@ -2657,7 +2744,7 @@ export const LetterDashboardLayout: React.FC = () => {
                             <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
                             <span>Real-Time Invalidation Nominal</span>
                           </p>
-                          <p className="text-[11px] text-slate-500">Port 8000 Event Pipeline</p>
+                          <p className="text-[11px] text-slate-500">Socket.IO Live Event Pipeline</p>
                         </div>
                       </div>
                     </section>

@@ -90,6 +90,7 @@ const meToLoginUser = (me: MeResponse['data']): LoginUserPayload => {
 };
 
 export const authApi = apiSlice.injectEndpoints({
+  overrideExisting: true,
   endpoints: (builder) => ({
     login: builder.mutation<LoginResponse, LoginRequest>({
       async queryFn(credentials, api, _extraOptions, baseQuery) {
@@ -142,7 +143,22 @@ export const authApi = apiSlice.injectEndpoints({
 
         return { data: body };
       },
-      invalidatesTags: ['Users', 'Stats', 'Letters', 'Me'],
+      invalidatesTags: [
+        'Users',
+        'Stats',
+        'Letters',
+        'Letter',
+        'Me',
+        'Signatures',
+        'Stamps',
+        'Stamp',
+        'Templates',
+        'Directories',
+        'Conversations',
+        'Messages',
+        'Notifications',
+        'Audit',
+      ],
     }),
 
     register: builder.mutation<RegisterResponse, RegisterRequest>({
@@ -228,18 +244,29 @@ export const authApi = apiSlice.injectEndpoints({
           : Array.isArray(response?.users)
           ? response.users
           : [];
-        const normalized: User[] = rawList.map((u: any) => ({
-          ...u,
-          id: u.id ?? u.user_id,
-          user_id: u.user_id ?? u.id,
-          full_name:
-            u.full_name ||
-            `${u.first_name || ''} ${u.last_name || ''}`.trim() ||
-            u.username ||
-            `User #${u.id || u.user_id}`,
-          position_title: u.position_title || u.role || 'Staff Member',
-          role: u.role || (u.position_title?.toLowerCase().includes('head') ? 'Department Head' : u.position_title?.toLowerCase().includes('lead') ? 'Directory Lead' : 'Officer'),
-        }));
+        const normalized: User[] = rawList.map((u: any) => {
+          const rawRole = String(u.role || u.role_name || u.position_title || '').toLowerCase();
+          const mappedRole: UserRole =
+            rawRole.includes('admin')
+              ? 'System Admin'
+              : rawRole.includes('head')
+              ? 'Department Head'
+              : rawRole.includes('director') || rawRole.includes('lead')
+              ? 'Directory Lead'
+              : 'Officer';
+          return {
+            ...u,
+            id: u.id ?? u.user_id,
+            user_id: u.user_id ?? u.id,
+            full_name:
+              u.full_name ||
+              `${u.first_name || ''} ${u.last_name || ''}`.trim() ||
+              u.username ||
+              `User #${u.id || u.user_id}`,
+            position_title: u.position_title || u.role_name || u.role || 'Staff Member',
+            role: u.role || mappedRole,
+          };
+        });
         return {
           success: response?.success ?? true,
           data: normalized,

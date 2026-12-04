@@ -85,58 +85,57 @@ export const WebsiteCmsManager: React.FC<WebsiteCmsManagerProps> = ({ onBackToDa
   const [activeTab, setActiveTab] = useState<'announcements' | 'faqs' | 'inquiries'>('announcements');
 
   // Announcements
-  const { data: remoteAnnounce } = useGetAnnouncementsQuery();
+  const {
+    data: remoteAnnounce,
+    isLoading: isAnnounceLoading,
+    isError: isAnnounceError,
+    refetch: refetchAnnounce,
+  } = useGetAnnouncementsQuery();
   const [createAnnounceApi] = useCreateAnnouncementMutation();
   const [publishAnnounceApi] = usePublishAnnouncementMutation();
   const [archiveAnnounceApi] = useArchiveAnnouncementMutation();
-  const [localAnnouncements, setLocalAnnouncements] = useState<Announcement[]>(DEFAULT_ANNOUNCEMENTS);
   const [isAnnounceModalOpen, setIsAnnounceModalOpen] = useState(false);
   const [announceTitle, setAnnounceTitle] = useState('');
   const [announceContent, setAnnounceContent] = useState('');
 
   // FAQs
-  const { data: remoteFaqs } = useGetFaqsQuery();
+  const {
+    data: remoteFaqs,
+    isLoading: isFaqsLoading,
+    isError: isFaqsError,
+    refetch: refetchFaqs,
+  } = useGetFaqsQuery();
   const [createFaqApi] = useCreateFaqMutation();
   const [deleteFaqApi] = useDeleteFaqMutation();
-  const [localFaqs, setLocalFaqs] = useState<FaqItem[]>(DEFAULT_FAQS);
   const [isFaqModalOpen, setIsFaqModalOpen] = useState(false);
   const [faqQuestion, setFaqQuestion] = useState('');
   const [faqAnswer, setFaqAnswer] = useState('');
   const [faqCategory, setFaqCategory] = useState('General');
 
   // Inquiries
-  const { data: remoteInquiries } = useGetContactInquiriesQuery();
+  const {
+    data: remoteInquiries,
+    isLoading: isInquiriesLoading,
+    isError: isInquiriesError,
+    refetch: refetchInquiries,
+  } = useGetContactInquiriesQuery();
   const [resolveInquiryApi] = useResolveContactInquiryMutation();
-  const [localInquiries, setLocalInquiries] = useState<ContactInquiry[]>(DEFAULT_INQUIRIES);
+  const [cmsFeedback, setCmsFeedback] = useState<string | null>(null);
 
-  const announcements = remoteAnnounce?.data && remoteAnnounce.data.length > 0
-    ? remoteAnnounce.data
-    : localAnnouncements;
-
-  const faqs = remoteFaqs?.data && remoteFaqs.data.length > 0
-    ? remoteFaqs.data
-    : localFaqs;
-
-  const inquiries = remoteInquiries?.data && remoteInquiries.data.length > 0
-    ? remoteInquiries.data
-    : localInquiries;
+  const announcements = Array.isArray(remoteAnnounce?.data) ? remoteAnnounce.data : [];
+  const faqs = Array.isArray(remoteFaqs?.data) ? remoteFaqs.data : [];
+  const inquiries = Array.isArray(remoteInquiries?.data) ? remoteInquiries.data : [];
 
   const handleCreateAnnouncement = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!announceTitle.trim() || !announceContent.trim()) return;
+    setCmsFeedback(null);
 
     try {
       await createAnnounceApi({ title: announceTitle, content: announceContent }).unwrap();
+      refetchAnnounce();
     } catch {
-      const newAnnounce: Announcement = {
-        announcement_id: Date.now(),
-        title: announceTitle,
-        content: announceContent,
-        status: 'published',
-        published_at: new Date().toISOString(),
-        created_at: new Date().toISOString()
-      };
-      setLocalAnnouncements((prev) => [newAnnounce, ...prev]);
+      setCmsFeedback('Could not create announcement on backend.');
     }
     setAnnounceTitle('');
     setAnnounceContent('');
@@ -144,41 +143,35 @@ export const WebsiteCmsManager: React.FC<WebsiteCmsManagerProps> = ({ onBackToDa
   };
 
   const handlePublish = async (id: number) => {
+    setCmsFeedback(null);
     try {
       await publishAnnounceApi(id).unwrap();
+      refetchAnnounce();
     } catch {
-      setLocalAnnouncements((prev) =>
-        prev.map((a) => (a.announcement_id === id ? { ...a, status: 'published', published_at: new Date().toISOString() } : a))
-      );
+      setCmsFeedback('Could not publish announcement.');
     }
   };
 
   const handleArchive = async (id: number) => {
+    setCmsFeedback(null);
     try {
       await archiveAnnounceApi(id).unwrap();
+      refetchAnnounce();
     } catch {
-      setLocalAnnouncements((prev) =>
-        prev.map((a) => (a.announcement_id === id ? { ...a, status: 'archived' } : a))
-      );
+      setCmsFeedback('Could not archive announcement.');
     }
   };
 
   const handleCreateFaq = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!faqQuestion.trim() || !faqAnswer.trim()) return;
+    setCmsFeedback(null);
 
     try {
       await createFaqApi({ question: faqQuestion, answer: faqAnswer, category: faqCategory }).unwrap();
+      refetchFaqs();
     } catch {
-      const newFaq: FaqItem = {
-        faq_id: Date.now(),
-        question: faqQuestion,
-        answer: faqAnswer,
-        category: faqCategory,
-        is_published: true,
-        created_at: new Date().toISOString()
-      };
-      setLocalFaqs((prev) => [newFaq, ...prev]);
+      setCmsFeedback('Could not create FAQ on backend.');
     }
     setFaqQuestion('');
     setFaqAnswer('');
@@ -186,20 +179,22 @@ export const WebsiteCmsManager: React.FC<WebsiteCmsManagerProps> = ({ onBackToDa
   };
 
   const handleDeleteFaq = async (id: number) => {
+    setCmsFeedback(null);
     try {
       await deleteFaqApi(id).unwrap();
+      refetchFaqs();
     } catch {
-      setLocalFaqs((prev) => prev.filter((f) => f.faq_id !== id));
+      setCmsFeedback('Could not delete FAQ on backend.');
     }
   };
 
   const handleResolveInquiry = async (id: number) => {
+    setCmsFeedback(null);
     try {
       await resolveInquiryApi(id).unwrap();
+      refetchInquiries();
     } catch {
-      setLocalInquiries((prev) =>
-        prev.map((inq) => (inq.inquiry_id === id ? { ...inq, inquiry_status: 'resolved', resolved_at: new Date().toISOString() } : inq))
-      );
+      setCmsFeedback('Could not resolve contact inquiry on backend.');
     }
   };
 
@@ -292,9 +287,35 @@ export const WebsiteCmsManager: React.FC<WebsiteCmsManagerProps> = ({ onBackToDa
         </button>
       </div>
 
+      {cmsFeedback && (
+        <div className="p-3.5 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700 font-medium">
+          {cmsFeedback}
+        </div>
+      )}
+
       {/* Tab 1: Announcements */}
       {activeTab === 'announcements' && (
         <div className="space-y-4">
+          {isAnnounceError ? (
+            <div className="p-4 rounded-2xl bg-red-50 border border-red-200 flex items-center justify-between text-xs text-red-700">
+              <span>Failed to load announcements from backend (`/announcements`).</span>
+              <button
+                type="button"
+                onClick={() => refetchAnnounce()}
+                className="px-3 py-1 rounded-lg bg-white border border-red-200 font-semibold cursor-pointer"
+              >
+                Retry
+              </button>
+            </div>
+          ) : isAnnounceLoading ? (
+            <div className="p-10 text-center bg-white rounded-2xl border border-slate-200 text-xs text-slate-500">
+              Loading announcements from server...
+            </div>
+          ) : announcements.length === 0 ? (
+            <div className="p-10 text-center bg-white rounded-2xl border border-slate-200 text-xs text-slate-500">
+              No announcements published on the backend yet.
+            </div>
+          ) : (
           <div className="grid grid-cols-1 gap-4">
             {announcements.map((item) => (
               <div
@@ -346,11 +367,32 @@ export const WebsiteCmsManager: React.FC<WebsiteCmsManagerProps> = ({ onBackToDa
               </div>
             ))}
           </div>
+          )}
         </div>
       )}
 
       {/* Tab 2: FAQs */}
       {activeTab === 'faqs' && (
+        isFaqsError ? (
+          <div className="p-4 rounded-2xl bg-red-50 border border-red-200 flex items-center justify-between text-xs text-red-700">
+            <span>Failed to load FAQs from backend (`/faqs`).</span>
+            <button
+              type="button"
+              onClick={() => refetchFaqs()}
+              className="px-3 py-1 rounded-lg bg-white border border-red-200 font-semibold cursor-pointer"
+            >
+              Retry
+            </button>
+          </div>
+        ) : isFaqsLoading ? (
+          <div className="p-10 text-center bg-white rounded-2xl border border-slate-200 text-xs text-slate-500">
+            Loading FAQs from server...
+          </div>
+        ) : faqs.length === 0 ? (
+          <div className="p-10 text-center bg-white rounded-2xl border border-slate-200 text-xs text-slate-500">
+            No citizen FAQs configured on the backend yet.
+          </div>
+        ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {faqs.map((faq) => (
             <div key={faq.faq_id} className="p-5 rounded-2xl bg-white border border-slate-200 shadow-sm flex flex-col justify-between">
@@ -375,10 +417,36 @@ export const WebsiteCmsManager: React.FC<WebsiteCmsManagerProps> = ({ onBackToDa
             </div>
           ))}
         </div>
+        )
       )}
 
       {/* Tab 3: Inquiries */}
       {activeTab === 'inquiries' && (
+        isInquiriesError ? (
+          <div className="p-5 rounded-2xl bg-red-50 border border-red-200 flex items-center justify-between gap-4 text-xs text-red-800">
+            <div>
+              <p className="font-bold">Backend Error Loading Contact Inquiries (`GET /contact-inquiries` returned 500)</p>
+              <p className="text-red-700 mt-0.5">
+                The backend Prisma query on `contactInquiry.findMany()` is currently failing on the server and must be fixed by the backend team.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => refetchInquiries()}
+              className="px-3 py-1.5 rounded-lg bg-white border border-red-200 font-semibold text-red-700 shrink-0 cursor-pointer"
+            >
+              Retry
+            </button>
+          </div>
+        ) : isInquiriesLoading ? (
+          <div className="p-10 text-center bg-white rounded-2xl border border-slate-200 text-xs text-slate-500">
+            Loading contact inquiries from server...
+          </div>
+        ) : inquiries.length === 0 ? (
+          <div className="p-10 text-center bg-white rounded-2xl border border-slate-200 text-xs text-slate-500">
+            No incoming contact inquiries found.
+          </div>
+        ) : (
         <div className="space-y-4">
           {inquiries.map((inq) => {
             const isResolved = inq.inquiry_status === 'resolved';
@@ -433,6 +501,7 @@ export const WebsiteCmsManager: React.FC<WebsiteCmsManagerProps> = ({ onBackToDa
             );
           })}
         </div>
+        )
       )}
 
       {/* New Announcement Modal */}

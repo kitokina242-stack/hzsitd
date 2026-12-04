@@ -268,7 +268,7 @@ body.intro-active {
 }
 
 /* Clear banner dark overlay so white bg vid remains clean and bright */
-.banner-section::before {
+.banner-section:not(.banner-inner-section)::before {
   background-color: transparent !important;
 }
 
@@ -392,7 +392,7 @@ body.intro-active {
 }
 
 /* Enforce pure light rendering on banner video and 3D canvases */
-.banner-section {
+.banner-section:not(.banner-inner-section) {
   color-scheme: light !important;
   background-color: #ffffff !important;
 }

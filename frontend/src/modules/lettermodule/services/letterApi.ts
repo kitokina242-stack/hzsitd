@@ -98,6 +98,7 @@ export const normalizeBackendLetter = (raw: any): Letter => {
     assigned_officer_id: raw?.assigned_officer_id ?? raw?.received_by ?? raw?.recipient?.user_id,
     assigned_officer_name: raw?.assigned_officer_name || raw?.recipient?.full_name,
     status: mapBackendStatus(raw?.status),
+    api_status: raw?.status,
     approval_stage: raw?.approval_stage || 'Completed',
     has_pdf:
       raw?.has_pdf ??
@@ -110,6 +111,7 @@ export const normalizeBackendLetter = (raw: any): Letter => {
 };
 
 export const letterApi = apiSlice.injectEndpoints({
+  overrideExisting: true,
   endpoints: (builder) => ({
     getStats: builder.query<{ success: boolean; stats: DashboardStats }, void>({
       query: () => '/letters/stats',

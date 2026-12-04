@@ -20,6 +20,7 @@ export interface Role {
 }
 
 export const userManagementApi = apiSlice.injectEndpoints({
+  overrideExisting: true,
   endpoints: (builder) => ({
     getAdminUsersList: builder.query<{ success: boolean; data: any[] }, { q?: string; account_status?: string; directory_id?: number } | void>({
       query: (params) => {
@@ -95,6 +96,23 @@ export const userManagementApi = apiSlice.injectEndpoints({
     getRolesList: builder.query<{ success: boolean; data: Role[] }, void>({
       query: () => '/roles',
     }),
+
+    getRoleAssignments: builder.query<
+      {
+        success: boolean;
+        data: Array<{
+          assignment_id: number;
+          user_id: number;
+          role_id: number;
+          directory_id: number;
+          is_active: boolean;
+        }>;
+      },
+      void
+    >({
+      query: () => '/role-assignments?limit=100',
+      providesTags: ['Users', 'Roles'],
+    }),
   }),
 });
 
@@ -105,4 +123,5 @@ export const {
   useSetUserStatusMutation,
   useResetUserPasswordByAdminMutation,
   useGetRolesListQuery,
+  useGetRoleAssignmentsQuery,
 } = userManagementApi;

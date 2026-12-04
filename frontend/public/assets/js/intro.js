@@ -444,7 +444,7 @@
   var activeHoldTimeout = null;
 
   function checkReadyAndExit() {
-    if (exitStarted) return;
+    if (!overlay || exitStarted) return;
     if (is3DReady && minTimePassed) {
       if (textTransitioning) {
         // Allow the current short text motion to finish cleanly (<1s)
@@ -651,6 +651,14 @@
   }
 
   function startTimeline() {
+    // Subpages without the full-screen intro overlay run the animated header logo + bilingual cycle directly.
+    if (!overlay) {
+      if (enTop && enBottom && amTop && amBottom) {
+        loopLanguageSwitch();
+      }
+      return;
+    }
+
     // If on a mobile phone (< 768px or landscape phone), do not run the desktop intro timeline.
     // The mobile blocker overlay remains active to show the desktop workstation notice.
     // Tablets (>= 768px, like iPads) and desktops proceed normally with full intro & website execution.

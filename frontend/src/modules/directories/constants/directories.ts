@@ -110,24 +110,16 @@ export function saveStoredCustomDirectory(dir: Directory): void {
 }
 
 export function mergeDirectories(remoteDirs: Directory[] | undefined | null): Directory[] {
-  const remoteList = Array.isArray(remoteDirs) ? remoteDirs : [];
+  if (!Array.isArray(remoteDirs)) {
+    return [];
+  }
+
   const storedList = getStoredCustomDirectories();
+  const uniqueById = new Map<number, Directory>();
 
-  // Map to prevent duplicates by ID or Code
-  const map = new Map<string, Directory>();
-
-  // 1. First add DEFAULT_DIRECTORIES
-  DEFAULT_DIRECTORIES.forEach((d) => {
-    const keyId = String(d.id || d.directory_id);
-    const keyCode = (d.code || d.directory_code || '').toUpperCase();
-    map.set(`id:${keyId}`, d);
-    if (keyCode) map.set(`code:${keyCode}`, d);
-  });
-
-  // 2. Add remote directories (overriding defaults if updated from backend)
-  remoteList.forEach((d) => {
+  remoteDirs.forEach((d) => {
     const id = Number(d.id || d.directory_id);
-    const code = (d.code || d.directory_code || '').toUpperCase();
+    if (!id) return;
     const normalized: Directory = {
       ...d,
       id,
@@ -136,27 +128,16 @@ export function mergeDirectories(remoteDirs: Directory[] | undefined | null): Di
       directory_name: d.name || d.directory_name || `Directorate #${id}`,
       code: d.code || d.directory_code || 'DIR',
       directory_code: d.code || d.directory_code || 'DIR',
-      short_name: d.short_name || d.code || d.name,
+      short_name: d.short_name || d.code || d.directory_code || d.name,
       is_active: d.is_active !== false,
     };
-    map.set(`id:${id}`, normalized);
-    if (code) map.set(`code:${code}`, normalized);
+    uniqueById.set(id, normalized);
   });
 
-  // 3. Add custom locally created directories
   storedList.forEach((d) => {
     const id = Number(d.id || d.directory_id);
-    const code = (d.code || d.directory_code || '').toUpperCase();
-    map.set(`id:${id}`, d);
-    if (code) map.set(`code:${code}`, d);
-  });
-
-  // Deduplicate entries by unique ID
-  const uniqueById = new Map<number, Directory>();
-  map.forEach((dir) => {
-    const dirId = Number(dir.id || dir.directory_id);
-    if (!uniqueById.has(dirId)) {
-      uniqueById.set(dirId, dir);
+    if (id && !uniqueById.has(id)) {
+      uniqueById.set(id, d);
     }
   });
 

@@ -41,18 +41,38 @@ $(function () {
 
 
 
-    // Count
+    // Count (safe numeric parsing — prevents NaN on commas, "+", or "—" placeholders)
+    window.hzsitdAnimateCounter = function ($el, targetVal) {
+        var raw = targetVal !== undefined ? String(targetVal) : ($el.attr('data-target') || $el.text() || '');
+        var digits = raw.replace(/[^0-9]/g, '');
+        if (!digits) {
+            return;
+        }
+        var target = parseInt(digits, 10);
+        if (isNaN(target)) {
+            return;
+        }
+        $el.prop('Counter', 0).stop(true).animate({
+            Counter: target
+        }, {
+            duration: 900,
+            easing: 'swing',
+            step: function (now) {
+                $(this).text(Math.ceil(now).toLocaleString());
+            },
+            complete: function () {
+                $(this).text(target.toLocaleString());
+            }
+        });
+    };
+
     $('.count').each(function () {
-		$(this).prop('Counter', 0).animate({
-			Counter: $(this).text()
-		}, {
-			duration: 1000,
-			easing: 'swing',
-			step: function (now) {
-				$(this).text(Math.ceil(now));
-			}
-		});
-	});
+        var text = ($(this).text() || '').trim();
+        if (!text || text === '—' || text === '-') {
+            return;
+        }
+        window.hzsitdAnimateCounter($(this));
+    });
 
 
     // ScrollToTop

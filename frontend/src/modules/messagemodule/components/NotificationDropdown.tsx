@@ -1,9 +1,14 @@
 'use client';
 
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useMemo } from 'react';
 import Image from 'next/image';
 import { useAppDispatch, useAppSelector } from '@/store';
 import { markAllAsRead, clearNotifications } from '../features/messageSlice';
+import {
+  useGetNotificationsQuery,
+  useMarkAllNotificationsReadMutation,
+  useMarkNotificationReadMutation,
+} from '../services/messageApi';
 import { Bell, CheckCheck, Trash2, Wifi, WifiOff } from 'lucide-react';
 
 export const NotificationDropdown: React.FC = () => {
@@ -11,9 +16,34 @@ export const NotificationDropdown: React.FC = () => {
   const dropdownRef = useRef<HTMLDivElement>(null);
   const dispatch = useAppDispatch();
 
+  const isAuthenticated = useAppSelector((state) => state.auth.isAuthenticated);
+  const token = useAppSelector((state) => state.auth.token);
   const isConnected = useAppSelector((state) => state.message.isConnected);
-  const notifications = useAppSelector((state) => state.message.notifications);
-  const unreadCount = useAppSelector((state) => state.message.unreadCount);
+  const socketNotifications = useAppSelector((state) => state.message.notifications);
+
+  const skipFetch = !isAuthenticated || !token || token.startsWith('mock-token-');
+  const { data: remoteNotifData } = useGetNotificationsQuery(undefined, { skip: skipFetch });
+  const [markAllBackendRead] = useMarkAllNotificationsReadMutation();
+  const [markOneBackendRead] = useMarkNotificationReadMutation();
+
+  const notifications = useMemo(() => {
+    const backendItems = (remoteNotifData?.data || []).map((n) => ({
+      id: `db-${n.notification_id}`,
+      backendId: n.notification_id,
+      title: n.title,
+      message: n.message,
+      type: n.notification_type?.includes('error') ? ('warning' as const) : ('info' as const),
+      timestamp: n.created_at ? new Date(n.created_at).toLocaleString() : '',
+      read: Boolean(n.is_read),
+      referenceNo: n.related_entity_id ? String(n.related_entity_id) : undefined,
+    }));
+
+    const seenTitles = new Set(backendItems.map((b) => `${b.title}|${b.message}`));
+    const liveOnly = socketNotifications.filter((s) => !seenTitles.has(`${s.title}|${s.message}`));
+    return [...liveOnly, ...backendItems];
+  }, [remoteNotifData?.data, socketNotifications]);
+
+  const unreadCount = notifications.filter((n) => !n.read).length;
 
   // Close when clicking outside
   useEffect(() => {
@@ -25,6 +55,15 @@ export const NotificationDropdown: React.FC = () => {
     document.addEventListener('mousedown', handleClickOutside);
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
+
+  const handleMarkAllRead = async () => {
+    dispatch(markAllAsRead());
+    if (!skipFetch) {
+      try {
+        await markAllBackendRead().unwrap();
+      } catch {}
+    }
+  };
 
   return (
     <div className="relative" ref={dropdownRef}>
@@ -77,7 +116,12 @@ export const NotificationDropdown: React.FC = () => {
               notifications.map((item) => (
                 <div
                   key={item.id}
-                  className={`p-3.5 flex gap-3 text-xs transition ${
+                  onClick={() => {
+                    if ('backendId' in item && item.backendId && !item.read && !skipFetch) {
+                      markOneBackendRead(item.backendId);
+                    }
+                  }}
+                  className={`p-3.5 flex gap-3 text-xs transition cursor-pointer ${
                     item.read ? 'bg-white opacity-70' : 'bg-emerald-50/20'
                   }`}
                 >
@@ -118,7 +162,7 @@ export const NotificationDropdown: React.FC = () => {
             <div className="p-2.5 border-t border-slate-100 bg-slate-50/70 flex items-center justify-between text-xs">
               <button
                 type="button"
-                onClick={() => dispatch(markAllAsRead())}
+                onClick={handleMarkAllRead}
                 className="inline-flex items-center gap-1.5 px-2.5 py-1 text-slate-600 hover:text-slate-900 rounded-lg hover:bg-slate-200/60 font-medium transition"
               >
                 <CheckCheck className="w-3.5 h-3.5" />

@@ -9,6 +9,9 @@ import { setSocketConnected, addNotification } from '../features/messageSlice';
 const SOCKET_SERVER_URL =
   process.env.NEXT_PUBLIC_SOCKET_URL || 'https://letterportalbackend.onrender.com';
 
+let sharedSocket: Socket | null = null;
+let socketSubscribers = 0;
+
 export function useSocket() {
   const dispatch = useAppDispatch();
   const currentUser = useAppSelector((state) => state.auth.user);
@@ -16,20 +19,20 @@ export function useSocket() {
   const socketRef = useRef<Socket | null>(null);
 
   useEffect(() => {
-    // Initialize socket connection
-    const socket: Socket = io(SOCKET_SERVER_URL, {
-      transports: ['websocket', 'polling'],
-      autoConnect: true,
-      reconnectionAttempts: 10,
-      reconnectionDelay: 2000,
-    });
-
+    socketSubscribers += 1;
+    if (!sharedSocket) {
+      sharedSocket = io(SOCKET_SERVER_URL, {
+        transports: ['websocket', 'polling'],
+        autoConnect: true,
+        reconnectionAttempts: 10,
+        reconnectionDelay: 2000,
+      });
+    }
+    const socket = sharedSocket;
     socketRef.current = socket;
 
-    socket.on('connect', () => {
+    const handleConnect = () => {
       dispatch(setSocketConnected(true));
-
-      // Join user and role specific rooms if available
       if (currentUser?.id) {
         socket.emit('join:user', {
           userId: currentUser.id,
@@ -37,14 +40,13 @@ export function useSocket() {
           directoryId: currentUser.directory_id,
         });
       }
-    });
+    };
 
-    socket.on('disconnect', () => {
+    const handleDisconnect = () => {
       dispatch(setSocketConnected(false));
-    });
+    };
 
-    // Workflow Event Listeners
-    socket.on('letter:created', (data: { reference_no: string; subject: string; sender: string }) => {
+    const handleLetterCreated = (data: { reference_no: string; subject: string; sender: string }) => {
       dispatch(
         addNotification({
           title: 'New Letter Received',
@@ -53,11 +55,10 @@ export function useSocket() {
           referenceNo: data.reference_no,
         })
       );
-      // Invalidate RTK Query cache to trigger auto-refetch
       dispatch(apiSlice.util.invalidateTags(['Letters', 'Stats']));
-    });
+    };
 
-    socket.on('letter:action', (data: { reference_no: string; action: string; actor: string }) => {
+    const handleLetterAction = (data: { reference_no: string; action: string; actor: string }) => {
       dispatch(
         addNotification({
           title: 'Letter Stage Updated',
@@ -67,9 +68,9 @@ export function useSocket() {
         })
       );
       dispatch(apiSlice.util.invalidateTags(['Letters', 'Stats']));
-    });
+    };
 
-    socket.on('letter:comment', (data: { reference_no: string; author: string; text: string }) => {
+    const handleLetterComment = (data: { reference_no: string; author: string; text: string }) => {
       dispatch(
         addNotification({
           title: 'New Minute / Directive Added',
@@ -79,10 +80,30 @@ export function useSocket() {
         })
       );
       dispatch(apiSlice.util.invalidateTags(['Letters']));
-    });
+    };
+
+    if (socket.connected) {
+      handleConnect();
+    }
+
+    socket.on('connect', handleConnect);
+    socket.on('disconnect', handleDisconnect);
+    socket.on('letter:created', handleLetterCreated);
+    socket.on('letter:action', handleLetterAction);
+    socket.on('letter:comment', handleLetterComment);
 
     return () => {
-      socket.disconnect();
+      socket.off('connect', handleConnect);
+      socket.off('disconnect', handleDisconnect);
+      socket.off('letter:created', handleLetterCreated);
+      socket.off('letter:action', handleLetterAction);
+      socket.off('letter:comment', handleLetterComment);
+      socketSubscribers -= 1;
+      if (socketSubscribers <= 0 && sharedSocket) {
+        sharedSocket.disconnect();
+        sharedSocket = null;
+        socketSubscribers = 0;
+      }
     };
   }, [dispatch, currentUser?.id, currentUser?.role, currentUser?.directory_id]);
 

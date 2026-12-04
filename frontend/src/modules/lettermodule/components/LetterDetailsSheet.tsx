@@ -57,9 +57,11 @@ export const LetterDetailsSheet: React.FC<LetterDetailsSheetProps> = ({
       a.original_name?.toLowerCase().endsWith('.pdf')
   );
 
-  const BACKEND_URL = process.env.NEXT_PUBLIC_API_URL
-    ? process.env.NEXT_PUBLIC_API_URL.replace(/\/api$/, '')
-    : process.env.NEXT_PUBLIC_BACKEND_URL || 'https://letterportalbackend.onrender.com';
+  const BACKEND_URL = (
+    process.env.NEXT_PUBLIC_API_URL ||
+    process.env.NEXT_PUBLIC_BACKEND_URL ||
+    'https://letterportalbackend.onrender.com/api/v1'
+  ).replace(/\/api(\/v1)?\/?$/, '');
 
   const formatFileSize = (bytes: number) => {
     if (!bytes) return '0 B';
