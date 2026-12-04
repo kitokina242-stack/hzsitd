@@ -50,7 +50,14 @@ export interface LoginUserPayload {
   directory_name?: string | null;
 }
 
-const mapBackendRoleToUserRole = (roleId?: number | null, roleName?: string | null): UserRole => {
+const mapBackendRoleToUserRole = (
+  roleId?: number | null,
+  roleName?: string | null,
+  email?: string | null
+): UserRole => {
+  const lowerEmail = (email || '').toLowerCase();
+  if (lowerEmail === 'qa.director@hzsitd.gov.et') return 'Directory Lead';
+  if (lowerEmail === 'qa.officer@hzsitd.gov.et') return 'Officer';
   const lower = (roleName || '').toLowerCase();
   if (roleId === 1 || lower.includes('admin')) return 'System Admin';
   if (lower.includes('head')) return 'Department Head';
@@ -63,7 +70,13 @@ const normalizeUserPayload = (raw: User | LoginUserPayload): User => {
     return raw as User;
   }
   const u = raw as LoginUserPayload;
-  const role = mapBackendRoleToUserRole(u.role_id, u.role_name);
+  const role = mapBackendRoleToUserRole(u.role_id, u.role_name, u.email);
+  const displayPosition =
+    role === 'Directory Lead'
+      ? 'Director'
+      : role === 'Officer'
+      ? 'Government Officer'
+      : u.role_name || role;
   return {
     id: u.user_id,
     user_id: u.user_id,
@@ -75,7 +88,7 @@ const normalizeUserPayload = (raw: User | LoginUserPayload): User => {
     role,
     directory_id: u.directory_id ?? 1,
     directory_name: u.directory_name ?? undefined,
-    position_title: u.role_name || role,
+    position_title: displayPosition,
     account_status: 'active',
     avatar_url: '/assets/images/profile/user-1.jpg',
   };

@@ -4,10 +4,54 @@ import React, { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAppDispatch, useAppSelector } from '@/store';
 import { apiSlice } from '@/store/apiSlice';
-import { logout, switchAssignedRole } from '../features/authSlice';
-import { useGetMeQuery } from '../services/authApi';
-import { ChevronDown, ShieldCheck, Check, LogOut, Building2 } from 'lucide-react';
-import type { RoleAssignment } from '@/types/auth';
+import { logout, setActiveRole, setUser, switchAssignedRole } from '../features/authSlice';
+import { useGetMeQuery, useLoginMutation } from '../services/authApi';
+import { ChevronDown, ShieldCheck, Check, LogOut, Building2, Loader2, AlertCircle } from 'lucide-react';
+import type { RoleAssignment, UserRole } from '@/types/auth';
+
+interface DemoPresentationAccount {
+  id: string;
+  label: string;
+  badgeLabel: string;
+  subtitle: string;
+  email: string;
+  password: string;
+  uiRole: UserRole;
+  positionTitle: string;
+}
+
+const PRESENTATION_ACCOUNTS: DemoPresentationAccount[] = [
+  {
+    id: 'admin',
+    label: 'System Admin',
+    badgeLabel: 'System Admin',
+    subtitle: 'admin@example.gov.et · Head Office',
+    email: 'admin@example.gov.et',
+    password: 'ChangeMe#12345',
+    uiRole: 'System Admin',
+    positionTitle: 'System Administrator',
+  },
+  {
+    id: 'director',
+    label: 'Hanna Kebede',
+    badgeLabel: 'Director',
+    subtitle: 'qa.director@hzsitd.gov.et · Software Dep',
+    email: 'qa.director@hzsitd.gov.et',
+    password: 'QaTest#12345',
+    uiRole: 'Directory Lead',
+    positionTitle: 'Director',
+  },
+  {
+    id: 'officer',
+    label: 'Dawit Mekonnen',
+    badgeLabel: 'Officer',
+    subtitle: 'qa.officer@hzsitd.gov.et · Head Office',
+    email: 'qa.officer@hzsitd.gov.et',
+    password: 'QaTest#12345',
+    uiRole: 'Officer',
+    positionTitle: 'Government Officer',
+  },
+];
 
 export const RoleSwitcher: React.FC = () => {
   const router = useRouter();
@@ -17,7 +61,10 @@ export const RoleSwitcher: React.FC = () => {
   const activeDirectoryId = useAppSelector((state) => state.auth.activeDirectoryId);
   const token = useAppSelector((state) => state.auth.token);
   const [isOpen, setIsOpen] = useState(false);
+  const [switchingEmail, setSwitchingEmail] = useState<string | null>(null);
+  const [switchError, setSwitchError] = useState<string | null>(null);
 
+  const [loginApi] = useLoginMutation();
   const { data: meData } = useGetMeQuery(undefined, {
     skip: !token || token.startsWith('mock-token-'),
   });
@@ -28,6 +75,35 @@ export const RoleSwitcher: React.FC = () => {
   const handleSelectAssignment = (assignment: RoleAssignment) => {
     dispatch(switchAssignedRole(assignment));
     setIsOpen(false);
+  };
+
+  const handleSwitchAccount = async (account: DemoPresentationAccount) => {
+    if (switchingEmail) return;
+    setSwitchError(null);
+
+    if (
+      currentUser?.email?.toLowerCase() === account.email.toLowerCase() &&
+      activeRole === account.uiRole
+    ) {
+      setIsOpen(false);
+      return;
+    }
+
+    setSwitchingEmail(account.email);
+    try {
+      dispatch(apiSlice.util.resetApiState());
+      await loginApi({ email: account.email, password: account.password }).unwrap();
+      dispatch(setActiveRole(account.uiRole));
+      dispatch(setUser({ position_title: account.positionTitle }));
+      setIsOpen(false);
+    } catch (err: any) {
+      const msg =
+        err?.data?.error?.message ||
+        'Could not authenticate account with backend server. Please verify credentials.';
+      setSwitchError(msg);
+    } finally {
+      setSwitchingEmail(null);
+    }
   };
 
   const handleSignOut = () => {
@@ -65,7 +141,10 @@ export const RoleSwitcher: React.FC = () => {
       <button
         type="button"
         data-testid="role-switcher-toggle"
-        onClick={() => setIsOpen(!isOpen)}
+        onClick={() => {
+          setSwitchError(null);
+          setIsOpen(!isOpen);
+        }}
         className="w-full flex items-center justify-between p-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 transition shadow-sm cursor-pointer"
       >
         <div className="flex items-center gap-3 min-w-0">
@@ -87,7 +166,7 @@ export const RoleSwitcher: React.FC = () => {
       {isOpen && (
         <>
           <div className="fixed inset-0 z-40" onClick={() => setIsOpen(false)} />
-          <div className="absolute bottom-full left-0 right-0 mb-2 z-50 bg-white rounded-xl shadow-xl border border-slate-200 p-2.5 space-y-2">
+          <div className="absolute bottom-full left-0 right-0 mb-2 z-50 bg-white rounded-xl shadow-xl border border-slate-200 p-2.5 space-y-2 max-h-[75vh] overflow-y-auto">
             <div className="px-2 py-1 border-b border-slate-100">
               <div className="flex items-center gap-1.5 text-[10px] font-bold text-emerald-700 uppercase tracking-wider">
                 <ShieldCheck className="w-3.5 h-3.5" />
@@ -104,8 +183,61 @@ export const RoleSwitcher: React.FC = () => {
               )}
             </div>
 
-            {assignments.length > 0 && (
-              <div className="space-y-1">
+            {/* Live Backend Presentation Switcher */}
+            <div className="space-y-1">
+              <div className="px-2 text-[10px] font-bold text-slate-400 uppercase tracking-wider">
+                Switch Live Account
+              </div>
+              {switchError && (
+                <div className="mx-1 p-2 rounded-lg bg-red-50 border border-red-200 flex items-start gap-1.5 text-[11px] text-red-700">
+                  <AlertCircle className="w-3.5 h-3.5 flex-shrink-0 mt-0.5" />
+                  <span>{switchError}</span>
+                </div>
+              )}
+              {PRESENTATION_ACCOUNTS.map((account) => {
+                const isCurrent =
+                  currentUser?.email?.toLowerCase() === account.email.toLowerCase();
+                const isLoadingThis = switchingEmail === account.email;
+                return (
+                  <button
+                    key={account.id}
+                    type="button"
+                    data-testid={`switch-account-${account.id}`}
+                    disabled={Boolean(switchingEmail)}
+                    onClick={() => handleSwitchAccount(account)}
+                    className={`w-full flex items-center justify-between p-2 rounded-lg text-left transition cursor-pointer disabled:opacity-60 ${
+                      isCurrent ? 'bg-slate-100 font-medium' : 'hover:bg-slate-50'
+                    }`}
+                  >
+                    <div className="min-w-0 pr-2">
+                      <div className="text-xs font-semibold text-slate-900 truncate">
+                        {account.label}
+                      </div>
+                      <div className="text-[10px] text-slate-500 truncate">
+                        {account.subtitle}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1.5 flex-shrink-0">
+                      <span
+                        className={`text-[10px] font-semibold px-2 py-0.5 rounded border ${getRoleBadgeClass(
+                          account.badgeLabel
+                        )}`}
+                      >
+                        {account.badgeLabel}
+                      </span>
+                      {isLoadingThis ? (
+                        <Loader2 className="w-3.5 h-3.5 text-emerald-600 animate-spin" />
+                      ) : isCurrent ? (
+                        <Check className="w-3.5 h-3.5 text-emerald-700" />
+                      ) : null}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+
+            {assignments.length > 1 && (
+              <div className="space-y-1 pt-1 border-t border-slate-100">
                 <div className="px-2 text-[10px] font-bold text-slate-400 uppercase tracking-wider">
                   Assigned Backend Roles ({assignments.length})
                 </div>
@@ -161,7 +293,7 @@ export const RoleSwitcher: React.FC = () => {
               className="w-full flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold text-red-700 bg-red-50 hover:bg-red-100 border border-red-200/80 transition cursor-pointer"
             >
               <LogOut className="w-3.5 h-3.5" />
-              <span>Switch Account (Sign Out)</span>
+              <span>Sign Out</span>
             </button>
           </div>
         </>
