@@ -191,6 +191,7 @@ export const ComposeModal: React.FC<ComposeModalProps> = ({
     else if (v.subject.length > 255) e.subject = 'Use 255 characters or fewer';
     if (!v.recipient) e.recipient = 'Choose who receives the letter';
     if (isGenerated && v.signature_id === '') e.signature_id = 'Choose your signature';
+    if (isGenerated && v.stamp_id === '') e.stamp_id = 'Choose an official stamp';
     if (isGenerated && !v.letter_content.trim()) e.letter_content = 'Write the letter text';
     if (!isGenerated && pages.length === 0) e.files = 'Add at least one file';
     return e;
@@ -541,12 +542,13 @@ export const ComposeModal: React.FC<ComposeModalProps> = ({
                     <ImageSelect
                       label="Official Stamp"
                       icon={<StampIcon className="w-3.5 h-3.5 text-emerald-700" />}
-                      allowClear
+                      required
                       value={values.stamp_id}
                       onChange={(v) => set('stamp_id', v)}
                       isLoading={lookups.isLoadingBase}
-                      placeholder="No stamp selected"
-                      emptyText="No active departmental stamp available"
+                      placeholder="Choose official stamp"
+                      emptyText="No active departmental stamp available. Register one in Stamps."
+                      error={errors.stamp_id}
                       options={lookups.stamps.map((s) => ({
                         value: s.stamp_id,
                         label: s.stamp_name,

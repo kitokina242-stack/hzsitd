@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Key,
   Plus,
@@ -22,9 +22,12 @@ import {
   Signature,
 } from '@/modules/lettermodule/services/securityAssetsApi';
 import { getApiError } from '@/modules/lettermodule/services/letters.api';
+import { useAppSelector } from '@/store';
+import { hasPermission } from '@/modules/authmodule/utils/permissions';
 
 interface SignaturesManagerProps {
   onBackToDashboard: () => void;
+  openCreateSignal?: number;
 }
 
 const SIGNATURE_TYPE_LABELS: Record<string, string> = {
@@ -33,7 +36,15 @@ const SIGNATURE_TYPE_LABELS: Record<string, string> = {
   typed: 'Typed Signature',
 };
 
-export const SignaturesManager: React.FC<SignaturesManagerProps> = ({ onBackToDashboard }) => {
+export const SignaturesManager: React.FC<SignaturesManagerProps> = ({
+  onBackToDashboard,
+  openCreateSignal = 0,
+}) => {
+  const currentUser = useAppSelector((state) => state.auth.user);
+  const activeRole = useAppSelector((state) => state.auth.activeRole);
+  const canCreate = hasPermission(currentUser, activeRole, 'signature.create');
+  const canUpdate = hasPermission(currentUser, activeRole, 'signature.update');
+
   const { data: remoteData, isLoading, isError, error, refetch } = useGetSignaturesQuery();
   const [createSignatureApi, { isLoading: isCreating }] = useCreateSignatureMutation();
   const [updateSignatureApi] = useUpdateSignatureMutation();
@@ -76,6 +87,12 @@ export const SignaturesManager: React.FC<SignaturesManagerProps> = ({ onBackToDa
     setModalError('');
     setIsModalOpen(true);
   };
+
+  useEffect(() => {
+    if (openCreateSignal > 0 && canCreate) {
+      openCreateModal();
+    }
+  }, [openCreateSignal, canCreate]);
 
   const openUploadModal = (sig: Signature) => {
     setUploadingFor(sig);
@@ -180,14 +197,16 @@ export const SignaturesManager: React.FC<SignaturesManagerProps> = ({ onBackToDa
           <span className="text-xs font-bold px-3 py-1.5 rounded-xl bg-purple-50 text-purple-800 border border-purple-200">
             {sigsList.filter((s) => s.is_active).length} Active Signatures
           </span>
-          <button
-            type="button"
-            onClick={openCreateModal}
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold text-white bg-purple-600 hover:bg-purple-700 transition shadow-sm cursor-pointer"
-          >
-            <Plus className="w-4 h-4" />
-            <span>Register Signature</span>
-          </button>
+          {canCreate && (
+            <button
+              type="button"
+              onClick={openCreateModal}
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold text-white bg-purple-600 hover:bg-purple-700 transition shadow-sm cursor-pointer"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Register Signature</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -321,27 +340,31 @@ export const SignaturesManager: React.FC<SignaturesManagerProps> = ({ onBackToDa
                   <span>ID: #{sig.signature_id}</span>
                 </span>
                 <div className="flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => openUploadModal(sig)}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 text-slate-700 font-semibold hover:bg-slate-50 transition cursor-pointer"
-                  >
-                    <Upload className="w-3 h-3" />
-                    <span>{sig.signature_image_url ? 'Replace Image' : 'Upload Image'}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleToggleActive(sig)}
-                    className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg font-semibold transition cursor-pointer ${
-                      sig.is_active
-                        ? 'text-amber-700 hover:bg-amber-50'
-                        : 'text-emerald-700 hover:bg-emerald-50'
-                    }`}
-                    title={sig.is_active ? 'Deactivate' : 'Activate'}
-                  >
-                    <Power className="w-3 h-3" />
-                    <span>{sig.is_active ? 'Disable' : 'Enable'}</span>
-                  </button>
+                  {(canUpdate || canCreate) && (
+                    <button
+                      type="button"
+                      onClick={() => openUploadModal(sig)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 text-slate-700 font-semibold hover:bg-slate-50 transition cursor-pointer"
+                    >
+                      <Upload className="w-3 h-3" />
+                      <span>{sig.signature_image_url ? 'Replace Image' : 'Upload Image'}</span>
+                    </button>
+                  )}
+                  {canUpdate && (
+                    <button
+                      type="button"
+                      onClick={() => handleToggleActive(sig)}
+                      className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg font-semibold transition cursor-pointer ${
+                        sig.is_active
+                          ? 'text-amber-700 hover:bg-amber-50'
+                          : 'text-emerald-700 hover:bg-emerald-50'
+                      }`}
+                      title={sig.is_active ? 'Deactivate' : 'Activate'}
+                    >
+                      <Power className="w-3 h-3" />
+                      <span>{sig.is_active ? 'Disable' : 'Enable'}</span>
+                    </button>
+                  )}
                 </div>
               </div>
             </div>

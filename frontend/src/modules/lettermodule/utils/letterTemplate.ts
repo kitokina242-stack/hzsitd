@@ -3,6 +3,22 @@ export type TemplateData = Record<string, string>;
 export const escapeHtml = (s: string) =>
   s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
+/** Strips HTML tags for single-line plain-text previews in tables/cards. */
+export const stripHtml = (html?: string | null): string => {
+  if (!html) return '';
+  return html
+    .replace(/<br\s*\/?>/gi, ' ')
+    .replace(/<\/(p|div|li|h[1-6])>/gi, ' ')
+    .replace(/<[^>]+>/g, '')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&amp;/gi, '&')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&quot;/gi, '"')
+    .replace(/\s+/g, ' ')
+    .trim();
+};
+
 /** Turns plain typed paragraphs into <p> HTML blocks; preserves existing HTML if already formatted. */
 export const textToHtml = (t: string) => {
   const trimmed = t.trim();

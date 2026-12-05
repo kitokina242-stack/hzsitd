@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   ShieldCheck,
   Plus,
@@ -26,14 +26,26 @@ import {
 } from '@/modules/lettermodule/services/securityAssetsApi';
 import { useGetDirectoriesQuery } from '@/modules/authmodule/services/authApi';
 import { getApiError } from '@/modules/lettermodule/services/letters.api';
+import { useAppSelector } from '@/store';
+import { hasPermission } from '@/modules/authmodule/utils/permissions';
 
 interface StampsManagerProps {
   onBackToDashboard: () => void;
+  openCreateSignal?: number;
 }
 
 const PLACEHOLDER_IMAGE_URL = 'https://pending-upload.invalid/stamp';
 
-export const StampsManager: React.FC<StampsManagerProps> = ({ onBackToDashboard }) => {
+export const StampsManager: React.FC<StampsManagerProps> = ({
+  onBackToDashboard,
+  openCreateSignal = 0,
+}) => {
+  const currentUser = useAppSelector((state) => state.auth.user);
+  const activeRole = useAppSelector((state) => state.auth.activeRole);
+  const canCreate = hasPermission(currentUser, activeRole, 'stamp.create');
+  const canUpdate = hasPermission(currentUser, activeRole, 'stamp.update');
+  const canDelete = hasPermission(currentUser, activeRole, 'stamp.delete');
+
   const { data: remoteData, isLoading, isError, error, refetch } = useGetStampsQuery();
   const [createStampApi, { isLoading: isCreating }] = useCreateStampMutation();
   const [updateStampApi, { isLoading: isUpdating }] = useUpdateStampMutation();
@@ -76,7 +88,7 @@ export const StampsManager: React.FC<StampsManagerProps> = ({ onBackToDashboard 
   const openCreateModal = () => {
     setEditingStamp(null);
     setName('');
-    setDirectoryId('');
+    setDirectoryId(currentUser?.directory_id ?? '');
     setIsActive(true);
     setImageFile(null);
     setPreviewUrl(null);
@@ -84,6 +96,12 @@ export const StampsManager: React.FC<StampsManagerProps> = ({ onBackToDashboard 
     setModalError('');
     setIsModalOpen(true);
   };
+
+  useEffect(() => {
+    if (openCreateSignal > 0 && canCreate) {
+      openCreateModal();
+    }
+  }, [openCreateSignal, canCreate]);
 
   const openEditModal = (stamp: Stamp) => {
     setEditingStamp(stamp);
@@ -201,14 +219,16 @@ export const StampsManager: React.FC<StampsManagerProps> = ({ onBackToDashboard 
           <span className="text-xs font-bold px-3 py-1.5 rounded-xl bg-emerald-50 text-emerald-800 border border-emerald-200">
             {stampsList.filter((s) => s.is_active).length} Active Seals
           </span>
-          <button
-            type="button"
-            onClick={openCreateModal}
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 transition shadow-sm cursor-pointer"
-          >
-            <Plus className="w-4 h-4" />
-            <span>Register New Stamp</span>
-          </button>
+          {canCreate && (
+            <button
+              type="button"
+              onClick={openCreateModal}
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 transition shadow-sm cursor-pointer"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Register New Stamp</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -337,15 +357,17 @@ export const StampsManager: React.FC<StampsManagerProps> = ({ onBackToDashboard 
                   <span>ID: #{stamp.stamp_id}</span>
                 </span>
                 <div className="flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => openEditModal(stamp)}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 text-slate-700 font-semibold hover:bg-slate-50 transition cursor-pointer"
-                  >
-                    <Pencil className="w-3 h-3" />
-                    <span>Edit / Image</span>
-                  </button>
-                  {stamp.is_active && (
+                  {canUpdate && (
+                    <button
+                      type="button"
+                      onClick={() => openEditModal(stamp)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 text-slate-700 font-semibold hover:bg-slate-50 transition cursor-pointer"
+                    >
+                      <Pencil className="w-3 h-3" />
+                      <span>Edit / Image</span>
+                    </button>
+                  )}
+                  {canDelete && stamp.is_active && (
                     <button
                       type="button"
                       onClick={() => handleDeactivate(stamp)}

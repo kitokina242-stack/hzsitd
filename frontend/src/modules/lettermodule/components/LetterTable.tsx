@@ -5,17 +5,20 @@ import Image from 'next/image';
 import { Letter } from '@/types/letter';
 import { StatusPill } from './StatusPill';
 import { PriorityBadge } from './PriorityBadge';
-import { ChevronRight, FileText, Paperclip } from 'lucide-react';
+import { stripHtml } from '../utils/letterTemplate';
+import { ChevronRight, Eye, FileText, Paperclip } from 'lucide-react';
 
 interface LetterTableProps {
   letters: Letter[];
   onSelectLetter: (id: number) => void;
+  onPreviewLetter?: (id: number) => void;
   isLoading?: boolean;
 }
 
 export const LetterTable: React.FC<LetterTableProps> = ({
   letters,
   onSelectLetter,
+  onPreviewLetter,
   isLoading = false,
 }) => {
   if (isLoading) {
@@ -127,21 +130,34 @@ export const LetterTable: React.FC<LetterTableProps> = ({
                         </span>
                       )}
                     </div>
-                    <span className="text-xs text-slate-400 truncate mt-0.5">{l.body}</span>
+                    <span className="text-xs text-slate-400 truncate mt-0.5">{stripHtml(l.body)}</span>
                   </div>
                 </td>
                 <td className="px-4 py-4 whitespace-nowrap">
                   <PriorityBadge priority={l.priority} />
                 </td>
                 <td className="px-4 py-4 text-right whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
-                  <button
-                    type="button"
-                    onClick={() => onSelectLetter(l.id)}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border border-slate-200 text-slate-700 bg-white hover:bg-slate-50 hover:border-slate-300 transition shadow-sm"
-                  >
-                    View
-                    <ChevronRight className="w-3.5 h-3.5" />
-                  </button>
+                  <div className="inline-flex items-center gap-1.5">
+                    {onPreviewLetter && (
+                      <button
+                        type="button"
+                        onClick={() => onPreviewLetter(l.id)}
+                        title="Preview Official Letter Template"
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold border border-emerald-200 text-emerald-800 bg-emerald-50 hover:bg-emerald-100 transition shadow-sm cursor-pointer"
+                      >
+                        <Eye className="w-3.5 h-3.5" />
+                        <span>Preview</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => onSelectLetter(l.id)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border border-slate-200 text-slate-700 bg-white hover:bg-slate-50 hover:border-slate-300 transition shadow-sm cursor-pointer"
+                    >
+                      View
+                      <ChevronRight className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
                 </td>
               </tr>
             ))}

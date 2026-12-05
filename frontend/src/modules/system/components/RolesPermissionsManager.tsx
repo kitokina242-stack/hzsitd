@@ -1,82 +1,181 @@
 'use client';
 
-import React, { useState } from 'react';
-import { Shield, Key, Plus, Search, ArrowLeft, CheckCircle2, Lock, UserCheck, Check, AlertCircle, X } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  Shield,
+  Key,
+  Plus,
+  Search,
+  ArrowLeft,
+  Check,
+  AlertCircle,
+  X,
+  Pencil,
+  Trash2,
+  Users,
+  Building2,
+  CheckCircle2,
+  UserCheck,
+  Ban,
+  RotateCcw,
+} from 'lucide-react';
 import {
   useGetRolesQuery,
+  useCreateRoleMutation,
+  useUpdateRoleMutation,
+  useDeleteRoleMutation,
   useGetRolePermissionsQuery,
   useGetPermissionsQuery,
+  useCreatePermissionMutation,
+  useUpdatePermissionMutation,
+  useDeletePermissionMutation,
   useAssignRolePermissionMutation,
   useRevokeRolePermissionMutation,
+  useReplaceRolePermissionsMutation,
   Role,
   Permission,
 } from '@/modules/lettermodule/services/securityAssetsApi';
+import {
+  useGetAdminUsersListQuery,
+  useGetRoleAssignmentsQuery,
+  useCreateRoleAssignmentMutation,
+  useUpdateRoleAssignmentMutation,
+  useDeactivateRoleAssignmentMutation,
+} from '@/modules/users/services/userManagementApi';
+import { useGetDirectoriesListQuery } from '@/modules/directories/services/directoryApi';
+import { mergeDirectories } from '@/modules/directories/constants/directories';
 import { getApiError } from '@/modules/lettermodule/services/letters.api';
+import { useAppSelector } from '@/store';
+import { hasPermission, hasAnyPermission } from '@/modules/authmodule/utils/permissions';
 
 interface RolesPermissionsManagerProps {
   onBackToDashboard: () => void;
+  initialTab?: 'matrix' | 'assignments';
+  initialUserId?: number | null;
 }
 
-const DEFAULT_ROLES: Role[] = [
-  {
-    role_id: 1,
-    role_name: 'Department Head',
-    description: 'Executive authority: full signature rights, sealing power, approval delegation.',
-  },
-  {
-    role_id: 2,
-    role_name: 'Directory Lead',
-    description: 'Operational lead: internal directives creation, minute routing, technical reviews.',
-  },
-  {
-    role_id: 3,
-    role_name: 'Officer',
-    description: 'Civil servant desk: letter drafting, response formulation, incoming review.',
-  },
-  {
-    role_id: 4,
-    role_name: 'System Admin',
-    description: 'IT Administrator: user provisioning, directory architecture, security audit.',
-  },
-];
+export const RolesPermissionsManager: React.FC<RolesPermissionsManagerProps> = ({
+  onBackToDashboard,
+  initialTab = 'matrix',
+  initialUserId = null,
+}) => {
+  const currentUser = useAppSelector((state) => state.auth.user);
+  const activeRoleName = useAppSelector((state) => state.auth.activeRole);
 
-const DEFAULT_PERMISSIONS: Permission[] = [
-  { permission_id: 1, permission_code: 'letter.create', permission_name: 'Create & Draft Letters', description: 'Draft outbox and inbound correspondence' },
-  { permission_id: 2, permission_code: 'letter.sign', permission_name: 'Digital Cryptographic Signature', description: 'Attach authorized cryptographic key' },
-  { permission_id: 3, permission_code: 'letter.seal', permission_name: 'Affix Official Stamp & Seal', description: 'Apply authenticated departmental seal' },
-  { permission_id: 4, permission_code: 'letter.archive', permission_name: 'Archive & Close Letter', description: 'Move correspondence to permanent zonal record' },
-  { permission_id: 5, permission_code: 'chat.send', permission_name: 'Send Directives & Messages', description: 'Participate in secure communications channels' },
-  { permission_id: 6, permission_code: 'users.manage', permission_name: 'User & RBAC Administration', description: 'Create accounts, assign roles, reset credentials' },
-  { permission_id: 7, permission_code: 'directories.manage', permission_name: 'Directory Architecture', description: 'Create and configure organizational directorates' },
-  { permission_id: 8, permission_code: 'audit.view', permission_name: 'View Cryptographic Audit Trail', description: 'Inspect immutable system event logs' },
-];
+  const canManageRoles = hasAnyPermission(currentUser, activeRoleName, [
+    'role.create',
+    'role.update',
+    'role.delete',
+  ]);
+  const canCreateRole = hasPermission(currentUser, activeRoleName, 'role.create');
+  const canUpdateRole = hasPermission(currentUser, activeRoleName, 'role.update');
+  const canDeleteRole = hasPermission(currentUser, activeRoleName, 'role.delete');
+  const canCreatePermission = hasPermission(currentUser, activeRoleName, 'permission.create');
+  const canUpdatePermission = hasPermission(currentUser, activeRoleName, 'permission.update');
+  const canDeletePermission = hasPermission(currentUser, activeRoleName, 'permission.delete');
+  const canCreateAssignment = hasPermission(currentUser, activeRoleName, 'role_assignment.create');
+  const canUpdateAssignment = hasPermission(currentUser, activeRoleName, 'role_assignment.update');
 
-export const RolesPermissionsManager: React.FC<RolesPermissionsManagerProps> = ({ onBackToDashboard }) => {
+  const [activeTab, setActiveTab] = useState<'matrix' | 'assignments'>(initialTab);
+  useEffect(() => {
+    setActiveTab(initialTab);
+  }, [initialTab]);
+
+  // Matrix Queries & Mutations
   const { data: remoteRoles, isLoading: isRolesLoading, isError: isRolesError } = useGetRolesQuery();
   const { data: remotePermissions, isLoading: isPermsLoading, isError: isPermsError } = useGetPermissionsQuery();
+  const [createRoleApi, { isLoading: isCreatingRole }] = useCreateRoleMutation();
+  const [updateRoleApi, { isLoading: isUpdatingRole }] = useUpdateRoleMutation();
+  const [deleteRoleApi] = useDeleteRoleMutation();
+  const [createPermissionApi, { isLoading: isCreatingPerm }] = useCreatePermissionMutation();
+  const [updatePermissionApi, { isLoading: isUpdatingPerm }] = useUpdatePermissionMutation();
+  const [deletePermissionApi] = useDeletePermissionMutation();
   const [assignApi, { isLoading: isAssigning }] = useAssignRolePermissionMutation();
   const [revokeApi, { isLoading: isRevoking }] = useRevokeRolePermissionMutation();
+  const [replacePermsApi, { isLoading: isReplacingPerms }] = useReplaceRolePermissionsMutation();
+
+  // Assignment Queries & Mutations
+  const { data: usersData, isLoading: isUsersLoading } = useGetAdminUsersListQuery();
+  const { data: dirsData } = useGetDirectoriesListQuery();
+  const { data: assignmentsData, isLoading: isAssignmentsLoading } = useGetRoleAssignmentsQuery();
+  const [createAssignmentApi, { isLoading: isAssigningUserRole }] = useCreateRoleAssignmentMutation();
+  const [updateAssignmentApi, { isLoading: isUpdatingAssignment }] = useUpdateRoleAssignmentMutation();
+  const [deactivateAssignmentApi] = useDeactivateRoleAssignmentMutation();
 
   const [selectedRoleId, setSelectedRoleId] = useState<number>(1);
   const [searchQuery, setSearchQuery] = useState('');
-  const [actionFeedback, setActionFeedback] = useState<string | null>(null);
+  const [actionFeedback, setActionFeedback] = useState<{ type: 'error' | 'success'; text: string } | null>(null);
+
+  // Role Modal state
+  const [roleModalOpen, setRoleModalOpen] = useState(false);
+  const [editingRole, setEditingRole] = useState<Role | null>(null);
+  const [roleNameInput, setRoleNameInput] = useState('');
+  const [roleDescInput, setRoleDescInput] = useState('');
+
+  // Permission Modal state
+  const [permModalOpen, setPermModalOpen] = useState(false);
+  const [editingPerm, setEditingPerm] = useState<Permission | null>(null);
+  const [permCodeInput, setPermCodeInput] = useState('');
+  const [permNameInput, setPermNameInput] = useState('');
+  const [permDescInput, setPermDescInput] = useState('');
+
+  // User Assignment state
+  const [userSearch, setUserSearch] = useState('');
+  const [userFilterMode, setUserFilterMode] = useState<'all' | 'unassigned'>('all');
+  const [selectedUserId, setSelectedUserId] = useState<number | null>(initialUserId);
+  const [newAssignRoleId, setNewAssignRoleId] = useState<number | ''>('');
+  const [newAssignDirId, setNewAssignDirId] = useState<number | ''>('');
+  const [editingAssignmentId, setEditingAssignmentId] = useState<number | null>(null);
+  const [editAssignRoleId, setEditAssignRoleId] = useState<number>(0);
+  const [editAssignDirId, setEditAssignDirId] = useState<number>(0);
+
+  useEffect(() => {
+    if (initialUserId) {
+      setSelectedUserId(initialUserId);
+      setActiveTab('assignments');
+    }
+  }, [initialUserId]);
 
   const rolesList: Role[] = remoteRoles?.data || [];
   const permissionsList: Permission[] = remotePermissions?.data || [];
+  const directories = useMemo(() => mergeDirectories(dirsData?.data), [dirsData?.data]);
+  const assignmentsList = assignmentsData?.data || [];
+  const rawUsers = usersData?.data || [];
 
-  const activeRole = rolesList.find((r) => r.role_id === selectedRoleId) || rolesList[0] || DEFAULT_ROLES[0];
+  const activeRole = rolesList.find((r) => r.role_id === selectedRoleId) || rolesList[0];
+
   const {
     data: activeRolePermsData,
     isLoading: isRolePermsLoading,
     refetch: refetchRolePerms,
-  } = useGetRolePermissionsQuery(activeRole.role_id, {
-    skip: rolesList.length === 0,
+  } = useGetRolePermissionsQuery(activeRole?.role_id ?? 0, {
+    skip: !activeRole?.role_id,
   });
 
   const activePerms = (activeRolePermsData?.data || []).map((p) => p.permission_code);
-  const [rolePermMap] = useState<Record<number, string[]>>({});
 
+  // Sync default selections for new assignment form
+  useEffect(() => {
+    if (newAssignRoleId === '' && rolesList.length > 0) {
+      setNewAssignRoleId(rolesList[0].role_id);
+    }
+  }, [newAssignRoleId, rolesList]);
+
+  useEffect(() => {
+    if (newAssignDirId === '' && directories.length > 0) {
+      setNewAssignDirId(Number(directories[0].id || directories[0].directory_id));
+    }
+  }, [newAssignDirId, directories]);
+
+  useEffect(() => {
+    if (!selectedUserId && rawUsers.length > 0) {
+      setSelectedUserId(Number(rawUsers[0].user_id ?? rawUsers[0].id));
+    }
+  }, [selectedUserId, rawUsers]);
+
+  // Role Permission Toggle
   const handleTogglePermission = async (perm: Permission) => {
+    if (!activeRole) return;
     setActionFeedback(null);
     const isGranted = activePerms.includes(perm.permission_code);
 
@@ -94,7 +193,200 @@ export const RolesPermissionsManager: React.FC<RolesPermissionsManagerProps> = (
       }
       refetchRolePerms();
     } catch (err) {
-      setActionFeedback(getApiError(err).message);
+      setActionFeedback({ type: 'error', text: getApiError(err).message });
+    }
+  };
+
+  const handleBulkSyncFiltered = async (grant: boolean) => {
+    if (!activeRole) return;
+    setActionFeedback(null);
+    const currentSet = new Set(
+      (activeRolePermsData?.data || []).map((p) => p.permission_id)
+    );
+    filteredPermissions.forEach((p) => {
+      if (grant) currentSet.add(p.permission_id);
+      else currentSet.delete(p.permission_id);
+    });
+    try {
+      await replacePermsApi({
+        role_id: activeRole.role_id,
+        permission_ids: Array.from(currentSet),
+      }).unwrap();
+      refetchRolePerms();
+      setActionFeedback({
+        type: 'success',
+        text: `${grant ? 'Granted' : 'Revoked'} ${filteredPermissions.length} filtered permission(s) for ${activeRole.role_name}.`,
+      });
+    } catch (err) {
+      setActionFeedback({ type: 'error', text: getApiError(err).message });
+    }
+  };
+
+  // Role CRUD handlers
+  const openCreateRoleModal = () => {
+    setEditingRole(null);
+    setRoleNameInput('');
+    setRoleDescInput('');
+    setRoleModalOpen(true);
+  };
+
+  const openEditRoleModal = (role: Role, e: React.MouseEvent) => {
+    e.stopPropagation();
+    setEditingRole(role);
+    setRoleNameInput(role.role_name);
+    setRoleDescInput(role.description || '');
+    setRoleModalOpen(true);
+  };
+
+  const handleSaveRole = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!roleNameInput.trim()) return;
+    setActionFeedback(null);
+    try {
+      if (editingRole) {
+        await updateRoleApi({
+          role_id: editingRole.role_id,
+          role_name: roleNameInput.trim(),
+          description: roleDescInput.trim() || null,
+        }).unwrap();
+        setActionFeedback({ type: 'success', text: `Role "${roleNameInput.trim()}" updated.` });
+      } else {
+        const res = await createRoleApi({
+          role_name: roleNameInput.trim(),
+          description: roleDescInput.trim() || null,
+        }).unwrap();
+        if (res.data?.role_id) setSelectedRoleId(res.data.role_id);
+        setActionFeedback({ type: 'success', text: `Role "${roleNameInput.trim()}" created.` });
+      }
+      setRoleModalOpen(false);
+    } catch (err) {
+      setActionFeedback({ type: 'error', text: getApiError(err).message });
+    }
+  };
+
+  const handleDeleteRole = async (role: Role, e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (!confirm(`Delete role "${role.role_name}"? Users assigned to it will lose its permissions.`)) return;
+    setActionFeedback(null);
+    try {
+      await deleteRoleApi(role.role_id).unwrap();
+      setActionFeedback({ type: 'success', text: `Role "${role.role_name}" deleted.` });
+    } catch (err) {
+      setActionFeedback({ type: 'error', text: getApiError(err).message });
+    }
+  };
+
+  // Permission CRUD handlers
+  const openCreatePermModal = () => {
+    setEditingPerm(null);
+    setPermCodeInput('');
+    setPermNameInput('');
+    setPermDescInput('');
+    setPermModalOpen(true);
+  };
+
+  const openEditPermModal = (perm: Permission, e: React.MouseEvent) => {
+    e.stopPropagation();
+    setEditingPerm(perm);
+    setPermCodeInput(perm.permission_code);
+    setPermNameInput(perm.permission_name);
+    setPermDescInput(perm.description || '');
+    setPermModalOpen(true);
+  };
+
+  const handleSavePerm = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!permNameInput.trim() || (!editingPerm && !permCodeInput.trim())) return;
+    setActionFeedback(null);
+    try {
+      if (editingPerm) {
+        await updatePermissionApi({
+          permission_id: editingPerm.permission_id,
+          permission_name: permNameInput.trim(),
+          description: permDescInput.trim() || null,
+        }).unwrap();
+        setActionFeedback({
+          type: 'success',
+          text: `Permission "${editingPerm.permission_code}" updated.`,
+        });
+      } else {
+        await createPermissionApi({
+          permission_code: permCodeInput.trim(),
+          permission_name: permNameInput.trim(),
+          description: permDescInput.trim() || null,
+        }).unwrap();
+        setActionFeedback({
+          type: 'success',
+          text: `Permission "${permCodeInput.trim()}" created.`,
+        });
+      }
+      setPermModalOpen(false);
+    } catch (err) {
+      setActionFeedback({ type: 'error', text: getApiError(err).message });
+    }
+  };
+
+  const handleDeletePerm = async (perm: Permission, e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (!confirm(`Delete permission "${perm.permission_name}" (${perm.permission_code})?`)) return;
+    setActionFeedback(null);
+    try {
+      await deletePermissionApi(perm.permission_id).unwrap();
+      setActionFeedback({ type: 'success', text: `Permission "${perm.permission_code}" deleted.` });
+    } catch (err) {
+      setActionFeedback({ type: 'error', text: getApiError(err).message });
+    }
+  };
+
+  // User Assignment Handlers
+  const handleAssignUserRole = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedUserId || !newAssignRoleId || !newAssignDirId) return;
+    setActionFeedback(null);
+    try {
+      await createAssignmentApi({
+        user_id: selectedUserId,
+        role_id: Number(newAssignRoleId),
+        directory_id: Number(newAssignDirId),
+        is_active: true,
+      }).unwrap();
+      setActionFeedback({
+        type: 'success',
+        text: 'Role and department assigned to user successfully.',
+      });
+    } catch (err) {
+      setActionFeedback({ type: 'error', text: getApiError(err).message });
+    }
+  };
+
+  const handleSaveEditAssignment = async (assignmentId: number) => {
+    if (!editAssignRoleId || !editAssignDirId) return;
+    setActionFeedback(null);
+    try {
+      await updateAssignmentApi({
+        assignment_id: assignmentId,
+        role_id: editAssignRoleId,
+        directory_id: editAssignDirId,
+      }).unwrap();
+      setEditingAssignmentId(null);
+      setActionFeedback({ type: 'success', text: 'Role & department assignment updated.' });
+    } catch (err) {
+      setActionFeedback({ type: 'error', text: getApiError(err).message });
+    }
+  };
+
+  const handleToggleAssignmentActive = async (assignmentId: number, currentlyActive: boolean) => {
+    setActionFeedback(null);
+    try {
+      if (currentlyActive) {
+        await deactivateAssignmentApi(assignmentId).unwrap();
+        setActionFeedback({ type: 'success', text: 'Role assignment deactivated.' });
+      } else {
+        await updateAssignmentApi({ assignment_id: assignmentId, is_active: true }).unwrap();
+        setActionFeedback({ type: 'success', text: 'Role assignment reactivated.' });
+      }
+    } catch (err) {
+      setActionFeedback({ type: 'error', text: getApiError(err).message });
     }
   };
 
@@ -104,6 +396,39 @@ export const RolesPermissionsManager: React.FC<RolesPermissionsManagerProps> = (
       p.permission_code.toLowerCase().includes(searchQuery.toLowerCase())
   );
 
+  const normalizedUsers = useMemo(() => {
+    return rawUsers.map((u: any) => {
+      const uid = Number(u.user_id ?? u.id);
+      const userAssigns = assignmentsList.filter((a) => Number(a.user_id) === uid);
+      const activeCount = userAssigns.filter((a) => a.is_active).length;
+      const fullName =
+        u.full_name || `${u.first_name || ''} ${u.last_name || ''}`.trim() || u.email;
+      return {
+        uid,
+        fullName,
+        email: u.email || '',
+        employeeNumber: u.employee_number || '',
+        accountStatus: u.account_status || 'active',
+        assignments: userAssigns,
+        activeCount,
+      };
+    });
+  }, [rawUsers, assignmentsList]);
+
+  const filteredUsers = normalizedUsers.filter((u) => {
+    if (userFilterMode === 'unassigned' && u.activeCount > 0) return false;
+    if (!userSearch.trim()) return true;
+    const q = userSearch.toLowerCase();
+    return (
+      u.fullName.toLowerCase().includes(q) ||
+      u.email.toLowerCase().includes(q) ||
+      u.employeeNumber.toLowerCase().includes(q)
+    );
+  });
+
+  const selectedUserObj =
+    normalizedUsers.find((u) => u.uid === selectedUserId) || normalizedUsers[0] || null;
+
   return (
     <div className="space-y-6 animate-fade-in font-sans">
       {/* Header */}
@@ -112,40 +437,86 @@ export const RolesPermissionsManager: React.FC<RolesPermissionsManagerProps> = (
           <button
             type="button"
             onClick={onBackToDashboard}
-            className="inline-flex items-center gap-1.5 text-xs text-slate-500 hover:text-slate-800 font-semibold mb-2 transition"
+            className="inline-flex items-center gap-1.5 text-xs text-slate-500 hover:text-slate-800 font-semibold mb-2 transition cursor-pointer"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
             <span>Back to Dashboard Overview</span>
           </button>
           <h1 className="font-serif-executive text-2xl sm:text-3xl text-slate-900 flex items-center gap-2.5">
             <Shield className="w-7 h-7 text-amber-600" />
-            <span>Role-Based Access Control (RBAC) &amp; Permissions</span>
+            <span>Roles, Permissions &amp; Department Assignments</span>
           </h1>
           <p className="text-xs text-slate-500 mt-1">
-            Configure system authorization matrix, granular privileges, and administrative clearance policies.
+            Configure roles and granular permissions, and assign roles &amp; departments to existing user accounts.
           </p>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2.5 flex-wrap">
           <span className="text-xs font-bold px-3 py-1.5 rounded-xl bg-amber-50 text-amber-800 border border-amber-200">
-            {rolesList.length} Active Roles
+            {rolesList.length} Roles
           </span>
           <span className="text-xs font-bold px-3 py-1.5 rounded-xl bg-slate-100 text-slate-700 border border-slate-200">
-            {permissionsList.length} Granular Permissions
+            {permissionsList.length} Permissions
           </span>
         </div>
       </div>
 
+      {/* Mode Switcher Tabs */}
+      <div className="flex items-center gap-2 bg-white p-2 rounded-2xl border border-slate-200 shadow-xs w-fit">
+        <button
+          type="button"
+          onClick={() => setActiveTab('matrix')}
+          className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition cursor-pointer ${
+            activeTab === 'matrix'
+              ? 'bg-amber-600 text-white shadow-xs'
+              : 'text-slate-600 hover:bg-slate-100'
+          }`}
+        >
+          <Key className="w-3.5 h-3.5" />
+          <span>Roles &amp; Permissions Matrix</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab('assignments')}
+          className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition cursor-pointer ${
+            activeTab === 'assignments'
+              ? 'bg-purple-600 text-white shadow-xs'
+              : 'text-slate-600 hover:bg-slate-100'
+          }`}
+        >
+          <Users className="w-3.5 h-3.5" />
+          <span>Assign Roles &amp; Departments to Users</span>
+          {normalizedUsers.filter((u) => u.activeCount === 0).length > 0 && (
+            <span className="px-1.5 py-0.5 rounded-full text-[10px] bg-amber-100 text-amber-900">
+              {normalizedUsers.filter((u) => u.activeCount === 0).length} unassigned
+            </span>
+          )}
+        </button>
+      </div>
+
       {(isRolesError || isPermsError || actionFeedback) && (
-        <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-800 font-medium flex items-center justify-between gap-3">
-          <span>
-            {actionFeedback || 'Could not load complete RBAC roles/permissions from backend.'}
-          </span>
+        <div
+          className={`p-3.5 rounded-xl border text-xs font-medium flex items-center justify-between gap-3 ${
+            actionFeedback?.type === 'success'
+              ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+              : 'bg-amber-50 border-amber-200 text-amber-800'
+          }`}
+        >
+          <div className="flex items-center gap-2">
+            {actionFeedback?.type === 'success' ? (
+              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+            ) : (
+              <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
+            )}
+            <span>
+              {actionFeedback?.text || 'Could not load complete RBAC roles/permissions from backend.'}
+            </span>
+          </div>
           {actionFeedback && (
             <button
               type="button"
               onClick={() => setActionFeedback(null)}
-              className="text-amber-700 hover:text-amber-950 font-bold"
+              className="font-bold hover:opacity-75 cursor-pointer"
             >
               ✕
             </button>
@@ -153,131 +524,709 @@ export const RolesPermissionsManager: React.FC<RolesPermissionsManagerProps> = (
         </div>
       )}
 
-      {/* Main Grid: Roles List + Permissions Matrix */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* Left Column: Roles Selector */}
-        <div className="space-y-3">
-          <h2 className="text-xs font-bold uppercase tracking-wider text-slate-400 px-1">
-            System Roles Roster
-          </h2>
-          {isRolesLoading ? (
-            <div className="p-6 bg-white rounded-2xl border border-slate-200 text-xs text-slate-500">
-              Loading roles from server...
-            </div>
-          ) : rolesList.length === 0 ? (
-            <div className="p-6 bg-white rounded-2xl border border-slate-200 text-xs text-slate-500">
-              No roles configured on backend.
-            </div>
-          ) : (
-          <div className="space-y-2">
-            {rolesList.map((role) => {
-              const isSelected = role.role_id === activeRole.role_id;
-              const grantedCount = isSelected
-                ? activePerms.length
-                : (rolePermMap[role.role_id] || role.permissions || []).length;
-              return (
+      {/* ===================================================================== */}
+      {/* TAB 1: ROLES & PERMISSIONS MATRIX + ROLE/PERMISSION MANAGEMENT        */}
+      {/* ===================================================================== */}
+      {activeTab === 'matrix' && (
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+          {/* Left Column: Roles Selector + Create/Edit/Delete */}
+          <div className="space-y-3">
+            <div className="flex items-center justify-between px-1">
+              <h2 className="text-xs font-bold uppercase tracking-wider text-slate-400">
+                System Roles Roster
+              </h2>
+              {canCreateRole && (
                 <button
-                  key={role.role_id}
                   type="button"
-                  onClick={() => setSelectedRoleId(role.role_id)}
-                  className={`w-full text-left p-4 rounded-2xl border transition flex flex-col justify-between ${
-                    isSelected
-                      ? 'bg-amber-50/70 border-amber-300 ring-2 ring-amber-500/20 shadow-xs'
-                      : 'bg-white border-slate-200 hover:border-slate-300 shadow-2xs'
-                  }`}
+                  onClick={openCreateRoleModal}
+                  className="inline-flex items-center gap-1 text-[11px] font-bold text-amber-700 hover:text-amber-900 bg-amber-50 hover:bg-amber-100 px-2.5 py-1 rounded-lg border border-amber-200 transition cursor-pointer"
                 >
-                  <div className="flex items-start justify-between gap-2">
-                    <span className="text-sm font-bold text-slate-900">{role.role_name}</span>
-                    {isSelected && (
-                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-200 text-amber-900">
-                        {isRolePermsLoading ? '…' : `${grantedCount} perms`}
-                      </span>
-                    )}
-                  </div>
-                  <p className="text-xs text-slate-500 mt-1 line-clamp-2">{role.description}</p>
+                  <Plus className="w-3 h-3" />
+                  <span>New Role</span>
                 </button>
-              );
-            })}
-          </div>
-          )}
-        </div>
+              )}
+            </div>
 
-        {/* Right Column: Permissions Matrix for Active Role */}
-        <div className="lg:col-span-2 space-y-4">
-          <div className="p-5 bg-white border border-slate-200 rounded-2xl shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="text-base font-bold text-slate-900">
-                  Permissions Matrix: {activeRole.role_name}
-                </span>
-                <span className="text-xs px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-bold">
-                  {isRolePermsLoading ? 'Loading…' : `${activePerms.length} Active`}
-                </span>
+            {isRolesLoading ? (
+              <div className="p-6 bg-white rounded-2xl border border-slate-200 text-xs text-slate-500">
+                Loading roles from server...
               </div>
-              <p className="text-xs text-slate-500 mt-0.5">
-                {isAssigning || isRevoking ? 'Updating role permission…' : 'Toggle capabilities for civil servants holding this role.'}
-              </p>
-            </div>
-
-            <div className="relative w-full sm:w-64">
-              <Search className="w-3.5 h-3.5 absolute left-3 top-2.5 text-slate-400" />
-              <input
-                type="text"
-                placeholder="Filter permissions..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full pl-8 pr-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-amber-500"
-              />
-            </div>
+            ) : rolesList.length === 0 ? (
+              <div className="p-6 bg-white rounded-2xl border border-slate-200 text-xs text-slate-500">
+                No roles configured on backend.
+              </div>
+            ) : (
+              <div className="space-y-2">
+                {rolesList.map((role) => {
+                  const isSelected = activeRole?.role_id === role.role_id;
+                  const grantedCount = isSelected
+                    ? activePerms.length
+                    : (role.permissions || []).length;
+                  return (
+                    <div
+                      key={role.role_id}
+                      onClick={() => setSelectedRoleId(role.role_id)}
+                      className={`w-full text-left p-4 rounded-2xl border transition cursor-pointer ${
+                        isSelected
+                          ? 'bg-amber-50/70 border-amber-300 ring-2 ring-amber-500/20 shadow-xs'
+                          : 'bg-white border-slate-200 hover:border-slate-300 shadow-2xs'
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <span className="text-sm font-bold text-slate-900">{role.role_name}</span>
+                        <div className="flex items-center gap-1">
+                          {isSelected && (
+                            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-200 text-amber-900">
+                              {isRolePermsLoading ? '…' : `${grantedCount} perms`}
+                            </span>
+                          )}
+                          {canUpdateRole && (
+                            <button
+                              type="button"
+                              onClick={(e) => openEditRoleModal(role, e)}
+                              title="Edit role"
+                              className="p-1 rounded-lg text-slate-400 hover:text-slate-800 hover:bg-white transition"
+                            >
+                              <Pencil className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                          {canDeleteRole && (
+                            <button
+                              type="button"
+                              onClick={(e) => handleDeleteRole(role, e)}
+                              title="Delete role"
+                              className="p-1 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-white transition"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                      <p className="text-xs text-slate-500 mt-1 line-clamp-2">
+                        {role.description || 'No description'}
+                      </p>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
 
-          {isPermsLoading ? (
-            <div className="p-8 bg-white rounded-2xl border border-slate-200 text-center text-xs text-slate-500">
-              Loading permissions from server...
-            </div>
-          ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            {filteredPermissions.map((perm) => {
-              const hasPerm = activePerms.includes(perm.permission_code);
-              return (
-                <div
-                  key={perm.permission_id}
-                  onClick={() => handleTogglePermission(perm)}
-                  className={`p-4 rounded-xl border transition cursor-pointer flex items-start gap-3 select-none ${
-                    hasPerm
-                      ? 'bg-emerald-50/50 border-emerald-300 ring-1 ring-emerald-500/20'
-                      : 'bg-white border-slate-200 hover:border-slate-300'
-                  }`}
-                >
-                  <div
-                    className={`w-5 h-5 rounded-md flex items-center justify-center flex-shrink-0 mt-0.5 transition ${
-                      hasPerm
-                        ? 'bg-emerald-600 text-white'
-                        : 'border border-slate-300 bg-slate-50 text-transparent'
-                    }`}
-                  >
-                    <Check className="w-3.5 h-3.5" />
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center justify-between gap-1">
-                      <span className="text-xs font-bold text-slate-900 truncate">
-                        {perm.permission_name}
+          {/* Right Column: Permissions Matrix + Permission Management */}
+          <div className="lg:col-span-2 space-y-4">
+            <div className="p-5 bg-white border border-slate-200 rounded-2xl shadow-sm space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <div className="flex items-center gap-2">
+                    <span className="text-base font-bold text-slate-900">
+                      Permissions Matrix: {activeRole?.role_name || 'Select a role'}
+                    </span>
+                    {activeRole && (
+                      <span className="text-xs px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-bold">
+                        {isRolePermsLoading ? 'Loading…' : `${activePerms.length} Active`}
                       </span>
-                    </div>
-                    <code className="text-[10px] text-slate-500 font-mono block mt-0.5">
-                      {perm.permission_code}
-                    </code>
-                    {perm.description && (
-                      <p className="text-[11px] text-slate-400 mt-1 line-clamp-1">{perm.description}</p>
                     )}
                   </div>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    {isAssigning || isRevoking || isReplacingPerms
+                      ? 'Saving permission changes…'
+                      : 'Click any permission to grant or revoke it for this role, or edit permission details.'}
+                  </p>
                 </div>
-              );
-            })}
+
+                <div className="flex items-center gap-2 flex-wrap">
+                  {canCreatePermission && (
+                    <button
+                      type="button"
+                      onClick={openCreatePermModal}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition cursor-pointer"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>New Permission</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-2 border-t border-slate-100">
+                <div className="relative w-full sm:w-72">
+                  <Search className="w-3.5 h-3.5 absolute left-3 top-2.5 text-slate-400" />
+                  <input
+                    type="text"
+                    placeholder="Filter permissions by name or code..."
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    className="w-full pl-8 pr-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-amber-500"
+                  />
+                </div>
+
+                {(canManageRoles || canUpdateRole) && activeRole && filteredPermissions.length > 0 && (
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={isReplacingPerms}
+                      onClick={() => handleBulkSyncFiltered(true)}
+                      className="px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200 transition cursor-pointer"
+                    >
+                      Grant Filtered
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isReplacingPerms}
+                      onClick={() => handleBulkSyncFiltered(false)}
+                      className="px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-rose-50 text-rose-700 hover:bg-rose-100 border border-rose-200 transition cursor-pointer"
+                    >
+                      Revoke Filtered
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {isPermsLoading ? (
+              <div className="p-8 bg-white rounded-2xl border border-slate-200 text-center text-xs text-slate-500">
+                Loading permissions from server...
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {filteredPermissions.map((perm) => {
+                  const hasPerm = activePerms.includes(perm.permission_code);
+                  return (
+                    <div
+                      key={perm.permission_id}
+                      onClick={() => handleTogglePermission(perm)}
+                      className={`p-4 rounded-xl border transition cursor-pointer flex items-start gap-3 select-none ${
+                        hasPerm
+                          ? 'bg-emerald-50/50 border-emerald-300 ring-1 ring-emerald-500/20'
+                          : 'bg-white border-slate-200 hover:border-slate-300'
+                      }`}
+                    >
+                      <div
+                        className={`w-5 h-5 rounded-md flex items-center justify-center flex-shrink-0 mt-0.5 transition ${
+                          hasPerm
+                            ? 'bg-emerald-600 text-white'
+                            : 'border border-slate-300 bg-slate-50 text-transparent'
+                        }`}
+                      >
+                        <Check className="w-3.5 h-3.5" />
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-center justify-between gap-1">
+                          <span className="text-xs font-bold text-slate-900 truncate">
+                            {perm.permission_name}
+                          </span>
+                          <div className="flex items-center gap-0.5 shrink-0">
+                            {canUpdatePermission && (
+                              <button
+                                type="button"
+                                onClick={(e) => openEditPermModal(perm, e)}
+                                title="Edit permission label or description"
+                                className="p-1 rounded text-slate-400 hover:text-slate-800 hover:bg-white transition"
+                              >
+                                <Pencil className="w-3 h-3" />
+                              </button>
+                            )}
+                            {canDeletePermission && (
+                              <button
+                                type="button"
+                                onClick={(e) => handleDeletePerm(perm, e)}
+                                title="Delete permission"
+                                className="p-1 rounded text-slate-400 hover:text-rose-600 hover:bg-white transition"
+                              >
+                                <Trash2 className="w-3 h-3" />
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                        <code className="text-[10px] text-slate-500 font-mono block mt-0.5">
+                          {perm.permission_code}
+                        </code>
+                        {perm.description && (
+                          <p className="text-[11px] text-slate-400 mt-1 line-clamp-1">
+                            {perm.description}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
-          )}
         </div>
-      </div>
+      )}
+
+      {/* ===================================================================== */}
+      {/* TAB 2: ASSIGN ROLES & DEPARTMENTS TO CREATED USERS                    */}
+      {/* ===================================================================== */}
+      {activeTab === 'assignments' && (
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+          {/* Left Column: Users List */}
+          <div className="space-y-3">
+            <div className="bg-white p-3.5 rounded-2xl border border-slate-200 shadow-xs space-y-2.5">
+              <div className="relative">
+                <Search className="w-3.5 h-3.5 absolute left-3 top-2.5 text-slate-400" />
+                <input
+                  type="text"
+                  placeholder="Search user by name, email, ID..."
+                  value={userSearch}
+                  onChange={(e) => setUserSearch(e.target.value)}
+                  className="w-full pl-8 pr-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-purple-500"
+                />
+              </div>
+              <div className="flex gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setUserFilterMode('all')}
+                  className={`flex-1 py-1.5 rounded-lg text-[11px] font-bold transition cursor-pointer ${
+                    userFilterMode === 'all'
+                      ? 'bg-slate-900 text-white'
+                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                  }`}
+                >
+                  All Users ({normalizedUsers.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setUserFilterMode('unassigned')}
+                  className={`flex-1 py-1.5 rounded-lg text-[11px] font-bold transition cursor-pointer ${
+                    userFilterMode === 'unassigned'
+                      ? 'bg-amber-600 text-white'
+                      : 'bg-amber-50 text-amber-800 hover:bg-amber-100'
+                  }`}
+                >
+                  Unassigned ({normalizedUsers.filter((u) => u.activeCount === 0).length})
+                </button>
+              </div>
+            </div>
+
+            <div className="space-y-2 max-h-[540px] overflow-y-auto pr-1">
+              {isUsersLoading ? (
+                <div className="p-6 bg-white rounded-2xl border border-slate-200 text-xs text-slate-500">
+                  Loading users...
+                </div>
+              ) : filteredUsers.length === 0 ? (
+                <div className="p-6 bg-white rounded-2xl border border-slate-200 text-xs text-slate-500 text-center">
+                  No matching users found.
+                </div>
+              ) : (
+                filteredUsers.map((u) => {
+                  const isSelected = selectedUserObj?.uid === u.uid;
+                  return (
+                    <button
+                      key={u.uid}
+                      type="button"
+                      onClick={() => {
+                        setSelectedUserId(u.uid);
+                        setEditingAssignmentId(null);
+                      }}
+                      className={`w-full text-left p-3.5 rounded-2xl border transition cursor-pointer ${
+                        isSelected
+                          ? 'bg-purple-50/70 border-purple-300 ring-2 ring-purple-500/20'
+                          : 'bg-white border-slate-200 hover:border-slate-300'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-bold text-slate-900 truncate">
+                          {u.fullName}
+                        </span>
+                        <span
+                          className={`text-[10px] font-bold px-2 py-0.5 rounded-full shrink-0 ${
+                            u.activeCount > 0
+                              ? 'bg-emerald-100 text-emerald-800'
+                              : 'bg-amber-100 text-amber-800'
+                          }`}
+                        >
+                          {u.activeCount > 0 ? `${u.activeCount} assigned` : 'Unassigned'}
+                        </span>
+                      </div>
+                      <div className="text-[11px] text-slate-500 truncate mt-0.5">{u.email}</div>
+                    </button>
+                  );
+                })
+              )}
+            </div>
+          </div>
+
+          {/* Right Column: Selected User's Assignments + Add/Edit Form */}
+          <div className="lg:col-span-2 space-y-4">
+            {!selectedUserObj ? (
+              <div className="p-10 bg-white rounded-2xl border border-slate-200 text-center text-xs text-slate-500">
+                Select a user on the left to assign or update their roles and departments.
+              </div>
+            ) : (
+              <>
+                {/* Assign New Role & Department Card */}
+                <div className="p-5 bg-white border border-slate-200 rounded-2xl shadow-sm space-y-4">
+                  <div className="flex items-center justify-between gap-3">
+                    <div>
+                      <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                        <UserCheck className="w-4 h-4 text-purple-600" />
+                        <span>{selectedUserObj.fullName}</span>
+                      </h3>
+                      <p className="text-xs text-slate-500 mt-0.5">
+                        {selectedUserObj.email}
+                        {selectedUserObj.employeeNumber ? ` · ${selectedUserObj.employeeNumber}` : ''}
+                      </p>
+                    </div>
+                  </div>
+
+                  {canCreateAssignment && (
+                    <form
+                      onSubmit={handleAssignUserRole}
+                      className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3"
+                    >
+                      <div className="text-xs font-bold text-slate-800">
+                        Assign New Role &amp; Department
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                          <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                            Role *
+                          </label>
+                          <select
+                            value={newAssignRoleId}
+                            onChange={(e) => setNewAssignRoleId(Number(e.target.value))}
+                            className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-purple-500"
+                            required
+                          >
+                            <option value="">Choose Role...</option>
+                            {rolesList.map((r) => (
+                              <option key={r.role_id} value={r.role_id}>
+                                {r.role_name}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                        <div>
+                          <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                            Department / Directorate *
+                          </label>
+                          <select
+                            value={newAssignDirId}
+                            onChange={(e) => setNewAssignDirId(Number(e.target.value))}
+                            className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-purple-500"
+                            required
+                          >
+                            <option value="">Choose Department...</option>
+                            {directories.map((d) => {
+                              const dId = Number(d.id || d.directory_id);
+                              return (
+                                <option key={dId} value={dId}>
+                                  [{d.code || d.directory_code || 'DIR'}] {d.name || d.directory_name}
+                                </option>
+                              );
+                            })}
+                          </select>
+                        </div>
+                      </div>
+                      <div className="flex justify-end">
+                        <button
+                          type="submit"
+                          disabled={isAssigningUserRole || !newAssignRoleId || !newAssignDirId}
+                          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-xs font-bold disabled:opacity-50 transition cursor-pointer"
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                          <span>{isAssigningUserRole ? 'Assigning…' : 'Assign Role & Department'}</span>
+                        </button>
+                      </div>
+                    </form>
+                  )}
+                </div>
+
+                {/* Existing Assignments List */}
+                <div className="p-5 bg-white border border-slate-200 rounded-2xl shadow-sm space-y-3">
+                  <div className="text-xs font-bold uppercase tracking-wider text-slate-400">
+                    Role &amp; Department History ({selectedUserObj.assignments.length})
+                  </div>
+
+                  {isAssignmentsLoading ? (
+                    <p className="text-xs text-slate-500">Loading assignments...</p>
+                  ) : selectedUserObj.assignments.length === 0 ? (
+                    <div className="p-6 text-center rounded-xl border border-dashed border-slate-200 bg-slate-50 text-xs text-slate-500">
+                      This user has no role or department assignments yet. Use the form above to assign one.
+                    </div>
+                  ) : (
+                    <div className="space-y-2.5">
+                      {selectedUserObj.assignments.map((a) => {
+                        const roleObj = rolesList.find((r) => Number(r.role_id) === Number(a.role_id));
+                        const dirObj = directories.find(
+                          (d) => Number(d.id || d.directory_id) === Number(a.directory_id)
+                        );
+                        const isEditing = editingAssignmentId === a.assignment_id;
+
+                        return (
+                          <div
+                            key={a.assignment_id}
+                            className={`p-3.5 rounded-xl border text-xs ${
+                              a.is_active
+                                ? 'bg-white border-slate-200'
+                                : 'bg-slate-50 border-slate-200/70 opacity-75'
+                            }`}
+                          >
+                            {isEditing ? (
+                              <div className="space-y-3">
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                                  <select
+                                    value={editAssignRoleId}
+                                    onChange={(e) => setEditAssignRoleId(Number(e.target.value))}
+                                    className="px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-semibold"
+                                  >
+                                    {rolesList.map((r) => (
+                                      <option key={r.role_id} value={r.role_id}>
+                                        {r.role_name}
+                                      </option>
+                                    ))}
+                                  </select>
+                                  <select
+                                    value={editAssignDirId}
+                                    onChange={(e) => setEditAssignDirId(Number(e.target.value))}
+                                    className="px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-semibold"
+                                  >
+                                    {directories.map((d) => {
+                                      const dId = Number(d.id || d.directory_id);
+                                      return (
+                                        <option key={dId} value={dId}>
+                                          [{d.code || d.directory_code}] {d.name || d.directory_name}
+                                        </option>
+                                      );
+                                    })}
+                                  </select>
+                                </div>
+                                <div className="flex justify-end gap-2">
+                                  <button
+                                    type="button"
+                                    onClick={() => setEditingAssignmentId(null)}
+                                    className="px-3 py-1 rounded-lg text-xs text-slate-600 hover:bg-slate-100"
+                                  >
+                                    Cancel
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={isUpdatingAssignment}
+                                    onClick={() => handleSaveEditAssignment(a.assignment_id)}
+                                    className="px-3 py-1 rounded-lg text-xs font-bold bg-purple-600 text-white hover:bg-purple-700"
+                                  >
+                                    Save Changes
+                                  </button>
+                                </div>
+                              </div>
+                            ) : (
+                              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                                <div className="space-y-0.5">
+                                  <div className="flex items-center gap-2">
+                                    <span className="font-bold text-slate-900">
+                                      {roleObj?.role_name || `Role #${a.role_id}`}
+                                    </span>
+                                    <span
+                                      className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                                        a.is_active
+                                          ? 'bg-emerald-100 text-emerald-800'
+                                          : 'bg-slate-200 text-slate-600'
+                                      }`}
+                                    >
+                                      {a.is_active ? 'Active' : 'Inactive'}
+                                    </span>
+                                  </div>
+                                  <div className="flex items-center gap-1.5 text-slate-500">
+                                    <Building2 className="w-3.5 h-3.5 text-slate-400" />
+                                    <span>
+                                      {dirObj?.name || dirObj?.directory_name || `Directory #${a.directory_id}`}
+                                    </span>
+                                  </div>
+                                </div>
+
+                                {canUpdateAssignment && (
+                                  <div className="flex items-center gap-2">
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setEditingAssignmentId(a.assignment_id);
+                                        setEditAssignRoleId(Number(a.role_id));
+                                        setEditAssignDirId(Number(a.directory_id));
+                                      }}
+                                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-50 font-semibold cursor-pointer"
+                                    >
+                                      <Pencil className="w-3 h-3" />
+                                      <span>Change</span>
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        handleToggleAssignmentActive(a.assignment_id, a.is_active)
+                                      }
+                                      className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg font-semibold cursor-pointer ${
+                                        a.is_active
+                                          ? 'text-rose-700 bg-rose-50 hover:bg-rose-100'
+                                          : 'text-emerald-700 bg-emerald-50 hover:bg-emerald-100'
+                                      }`}
+                                    >
+                                      {a.is_active ? (
+                                        <>
+                                          <Ban className="w-3 h-3" />
+                                          <span>Deactivate</span>
+                                        </>
+                                      ) : (
+                                        <>
+                                          <RotateCcw className="w-3 h-3" />
+                                          <span>Reactivate</span>
+                                        </>
+                                      )}
+                                    </button>
+                                  </div>
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Role Create/Edit Modal */}
+      {roleModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/65 backdrop-blur-xs">
+          <div className="bg-white border border-slate-200 rounded-2xl shadow-2xl w-full max-w-md overflow-hidden">
+            <div className="p-4 border-b border-slate-100 flex items-center justify-between bg-slate-50">
+              <h3 className="text-sm font-bold text-slate-900">
+                {editingRole ? 'Edit Role' : 'Create New Role'}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setRoleModalOpen(false)}
+                className="text-slate-400 hover:text-slate-700"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <form onSubmit={handleSaveRole} className="p-5 space-y-4">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Role Name *</label>
+                <input
+                  type="text"
+                  value={roleNameInput}
+                  onChange={(e) => setRoleNameInput(e.target.value)}
+                  placeholder="e.g. Records Officer"
+                  required
+                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs focus:ring-2 focus:ring-amber-500 focus:outline-none"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Description</label>
+                <textarea
+                  rows={3}
+                  value={roleDescInput}
+                  onChange={(e) => setRoleDescInput(e.target.value)}
+                  placeholder="Describe the responsibilities and scope of this role..."
+                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs focus:ring-2 focus:ring-amber-500 focus:outline-none"
+                />
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setRoleModalOpen(false)}
+                  className="px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:bg-slate-100"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={isCreatingRole || isUpdatingRole}
+                  className="px-4 py-1.5 rounded-lg text-xs font-bold text-white bg-amber-600 hover:bg-amber-700 disabled:opacity-50"
+                >
+                  {isCreatingRole || isUpdatingRole ? 'Saving…' : 'Save Role'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Permission Create/Edit Modal */}
+      {permModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/65 backdrop-blur-xs">
+          <div className="bg-white border border-slate-200 rounded-2xl shadow-2xl w-full max-w-md overflow-hidden">
+            <div className="p-4 border-b border-slate-100 flex items-center justify-between bg-slate-50">
+              <h3 className="text-sm font-bold text-slate-900">
+                {editingPerm ? 'Edit Permission' : 'Create New Permission'}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setPermModalOpen(false)}
+                className="text-slate-400 hover:text-slate-700"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <form onSubmit={handleSavePerm} className="p-5 space-y-4">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Permission Code *
+                </label>
+                <input
+                  type="text"
+                  value={permCodeInput}
+                  onChange={(e) => setPermCodeInput(e.target.value)}
+                  disabled={Boolean(editingPerm)}
+                  placeholder="e.g. signature.create"
+                  required
+                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono disabled:opacity-60 focus:ring-2 focus:ring-amber-500 focus:outline-none"
+                />
+                {editingPerm && (
+                  <p className="text-[10px] text-slate-400 mt-1">
+                    Permission code is locked to preserve backend authorization bindings.
+                  </p>
+                )}
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Display Name *
+                </label>
+                <input
+                  type="text"
+                  value={permNameInput}
+                  onChange={(e) => setPermNameInput(e.target.value)}
+                  placeholder="e.g. Create Official Signatures"
+                  required
+                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs focus:ring-2 focus:ring-amber-500 focus:outline-none"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Description</label>
+                <textarea
+                  rows={2}
+                  value={permDescInput}
+                  onChange={(e) => setPermDescInput(e.target.value)}
+                  placeholder="Explain what this permission allows..."
+                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs focus:ring-2 focus:ring-amber-500 focus:outline-none"
+                />
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setPermModalOpen(false)}
+                  className="px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:bg-slate-100"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={isCreatingPerm || isUpdatingPerm}
+                  className="px-4 py-1.5 rounded-lg text-xs font-bold text-white bg-slate-900 hover:bg-slate-800 disabled:opacity-50"
+                >
+                  {isCreatingPerm || isUpdatingPerm ? 'Saving…' : 'Save Permission'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

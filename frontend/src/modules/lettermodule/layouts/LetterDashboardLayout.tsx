@@ -11,7 +11,9 @@ import {
   useExecuteLetterActionMutation,
   WorkflowAction,
 } from '../services/letterApi';
-import { useGetDirectoriesQuery, useGetUsersQuery } from '@/modules/authmodule/services/authApi';
+import { useGetDirectoriesQuery, useGetMeQuery, useGetUsersQuery } from '@/modules/authmodule/services/authApi';
+import { hasPermission, hasAnyPermission } from '@/modules/authmodule/utils/permissions';
+import { SidebarNav } from '../components/SidebarNav';
 import {
   useGetRoleAssignmentsQuery,
   useGetRolesListQuery,
@@ -21,6 +23,7 @@ import { User, UserRole } from '@/types/auth';
 import { mergeDirectories } from '@/modules/directories/constants/directories';
 import { Letter } from '@/types/letter';
 import { MetricCard } from '../components/MetricCard';
+import { stripHtml } from '../utils/letterTemplate';
 import { LetterTable } from '../components/LetterTable';
 import { LetterDetailsSheet } from '../components/LetterDetailsSheet';
 import { FullDocumentModal } from '../components/FullDocumentModal';
@@ -130,7 +133,7 @@ const LetterSubjectCell: React.FC<LetterSubjectCellProps> = ({ letter, onOpenPdf
         </span>
       )}
     </div>
-    <div className="text-[10px] text-slate-400 truncate mt-0.5">{letter.body}</div>
+    <div className="text-[10px] text-slate-400 truncate mt-0.5">{stripHtml(letter.body)}</div>
   </div>
 );
 
@@ -143,6 +146,7 @@ export const LetterDashboardLayout: React.FC = () => {
   const isAuthenticated = useAppSelector((state) => state.auth.isAuthenticated);
   const activeRole = useAppSelector((state) => state.auth.activeRole);
   const currentUser = useAppSelector((state) => state.auth.user);
+  const authToken = useAppSelector((state) => state.auth.token);
   const isSocketConnected = useAppSelector((state) => state.message.isConnected);
   const dispatch = useAppDispatch();
 
@@ -183,28 +187,97 @@ export const LetterDashboardLayout: React.FC = () => {
 
   const [assignModalLetter, setAssignModalLetter] = useState<Letter | null>(null);
   const [assignModalMode, setAssignModalMode] = useState<'assign_directory' | 'delegate_officer'>('assign_directory');
+  const [sigCreateSignal, setSigCreateSignal] = useState(0);
+  const [stampCreateSignal, setStampCreateSignal] = useState(0);
+  const [rolesInitialTab, setRolesInitialTab] = useState<'matrix' | 'assignments'>('matrix');
+  const [rolesInitialUserId, setRolesInitialUserId] = useState<number | null>(null);
 
-  // RBAC permissions for System Governance
-  const canAccessAudit = activeRole === 'System Admin' || activeRole === 'Department Head';
-  const canAccessUsers = true; // All authenticated staff can access the Staff Directory for contact lookup
-  const canAccessSettings = activeRole === 'System Admin';
+  // Permission-driven access flags (derived from `/auth/me` permissions with role fallback while loading)
+  const canReadLetters = hasPermission(currentUser, activeRole, 'letter.read');
+  const canCreateLetters = hasPermission(currentUser, activeRole, 'letter.create');
+  const canArchiveLetters = hasAnyPermission(currentUser, activeRole, ['letter.archive', 'letter.read']);
+  const canViewSignatures = hasAnyPermission(currentUser, activeRole, [
+    'signature.read',
+    'signature.create',
+    'signature.update',
+  ]);
+  const canCreateSignature = hasPermission(currentUser, activeRole, 'signature.create');
+  const canViewStamps = hasAnyPermission(currentUser, activeRole, [
+    'stamp.read',
+    'stamp.create',
+    'stamp.update',
+  ]);
+  const canCreateStamp = hasPermission(currentUser, activeRole, 'stamp.create');
+  const canViewTemplates = hasAnyPermission(currentUser, activeRole, [
+    'template.read',
+    'template.create',
+    'template.update',
+  ]);
+  const canAccessUsers = hasAnyPermission(currentUser, activeRole, [
+    'user.read',
+    'user.create',
+    'user.update',
+  ]);
+  const canAccessRoles = hasAnyPermission(currentUser, activeRole, [
+    'role.read',
+    'role.create',
+    'role.update',
+    'permission.read',
+    'role_assignment.read',
+    'role_assignment.create',
+  ]);
+  const canAccessDirectories = hasAnyPermission(currentUser, activeRole, [
+    'directory.read',
+    'directory.create',
+    'directory.update',
+  ]);
+  const canAccessAudit = hasPermission(currentUser, activeRole, 'audit.read');
+  const canAccessSettings = hasAnyPermission(currentUser, activeRole, [
+    'announcement.read',
+    'faq.read',
+    'inquiry.read',
+  ]);
+  const canUseChat = hasAnyPermission(currentUser, activeRole, [
+    'chat.read',
+    'chat.send',
+    'chat.create',
+  ]);
 
-  // Guard navigation against unauthorized direct access across all role-specific views
+  // Guard navigation against unauthorized direct access based on live permissions & workflow role
   useEffect(() => {
-    const adminOnlyTabs: NavKey[] = ['roles', 'stamps', 'signatures', 'templates', 'settings'];
-    const executiveOnlyTabs: NavKey[] = ['endorsements'];
-    const leadOnlyTabs: NavKey[] = ['clearance'];
-
-    if (activeRole !== 'System Admin' && adminOnlyTabs.includes(currentNav)) {
+    if (currentNav === 'signatures' && !canViewSignatures) {
       setCurrentNav('dashboard');
-    } else if (activeRole !== 'Department Head' && executiveOnlyTabs.includes(currentNav)) {
+    } else if (currentNav === 'stamps' && !canViewStamps) {
       setCurrentNav('dashboard');
-    } else if (activeRole !== 'Directory Lead' && leadOnlyTabs.includes(currentNav)) {
+    } else if (currentNav === 'templates' && !canViewTemplates) {
+      setCurrentNav('dashboard');
+    } else if (currentNav === 'roles' && !canAccessRoles) {
+      setCurrentNav('dashboard');
+    } else if (currentNav === 'users' && !canAccessUsers) {
+      setCurrentNav('dashboard');
+    } else if (currentNav === 'directories' && !canAccessDirectories) {
+      setCurrentNav('dashboard');
+    } else if (currentNav === 'settings' && !canAccessSettings) {
       setCurrentNav('dashboard');
     } else if (currentNav === 'audit' && !canAccessAudit) {
       setCurrentNav('dashboard');
+    } else if (currentNav === 'endorsements' && activeRole !== 'Department Head') {
+      setCurrentNav('dashboard');
+    } else if (currentNav === 'clearance' && activeRole !== 'Directory Lead') {
+      setCurrentNav('dashboard');
     }
-  }, [currentNav, activeRole, canAccessSettings, canAccessAudit]);
+  }, [
+    currentNav,
+    activeRole,
+    canViewSignatures,
+    canViewStamps,
+    canViewTemplates,
+    canAccessRoles,
+    canAccessUsers,
+    canAccessDirectories,
+    canAccessSettings,
+    canAccessAudit,
+  ]);
 
   // When active persona/user changes, always reset view to dashboard
   useEffect(() => {
@@ -213,6 +286,9 @@ export const LetterDashboardLayout: React.FC = () => {
   }, [currentUser?.id, currentUser?.username]);
 
   const shouldSkipQueries = !isClientReady || !isAuthenticated;
+  useGetMeQuery(undefined, {
+    skip: shouldSkipQueries || Boolean(authToken?.startsWith('mock-token-')),
+  });
   const { data: lettersData, isLoading: isLettersLoading } = useGetLettersQuery(
     {
       tab: currentNav === 'inbox' ? 'inbox' : currentNav === 'sent' ? 'sent' : currentNav === 'drafts' ? 'drafts' : currentNav === 'archived' ? 'archived' : 'all',
@@ -223,10 +299,10 @@ export const LetterDashboardLayout: React.FC = () => {
   const { data: dirsData } = useGetDirectoriesQuery(undefined, { skip: shouldSkipQueries });
   const { data: usersData } = useGetUsersQuery(undefined, { skip: shouldSkipQueries });
   const { data: rolesListData } = useGetRolesListQuery(undefined, {
-    skip: shouldSkipQueries || activeRole !== 'System Admin',
+    skip: shouldSkipQueries || (!canAccessRoles && !canAccessUsers),
   });
   const { data: roleAssignmentsData } = useGetRoleAssignmentsQuery(undefined, {
-    skip: shouldSkipQueries || activeRole !== 'System Admin',
+    skip: shouldSkipQueries || (!canAccessRoles && !canAccessUsers),
   });
   const { data: auditSummaryData } = useGetAuditLogsQuery(
     { limit: 1 },
@@ -461,887 +537,54 @@ export const LetterDashboardLayout: React.FC = () => {
             </button>
           </div>
 
-          {/* Navigation Groups — Role-Specific Sidebar */}
-          <div className="p-3 space-y-5">
-
-            {/* ============================================================= */}
-            {/* DEPARTMENT HEAD SIDEBAR                                       */}
-            {/* ============================================================= */}
-            {/* DEPARTMENT HEAD SIDEBAR                                       */}
-            {/* ============================================================= */}
-            {activeRole === 'Department Head' && (
-              <>
-                {/* Group: Letters */}
-                <div>
-                  <div className="px-3 mb-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                    Letters
-                  </div>
-                  <nav className="space-y-1">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setCurrentNav('dashboard');
-                        setSelectedDirId(null);
-                      }}
-                      className={`w-full flex items-center gap-3 px-3 py-2 rounded-xl text-xs transition ${
-                        currentNav === 'dashboard'
-                          ? 'bg-white text-slate-900 font-bold border border-slate-200/90 shadow-xs ring-1 ring-slate-900/5'
-                          : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/70 font-medium'
-                      }`}
-                    >
-                      <div className="w-6 h-6 flex items-center justify-center flex-shrink-0">
-                        <Image
-                          src="/animated-icons/wired-outline-63-home-in-reveal.webp"
-                          alt="Home"
-                          width={24}
-                          height={24}
-                          unoptimized
-                        />
-                      </div>
-                      <span>Dashboard</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setCurrentNav('inbox');
-                        setSelectedDirId(null);
-                      }}
-                      className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs transition ${
-                        currentNav === 'inbox'
-                          ? 'bg-white text-slate-900 font-bold border border-slate-200/90 shadow-xs ring-1 ring-slate-900/5'
-                          : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/70 font-medium'
-                      }`}
-                    >
-                      <div className="flex items-center gap-3">
-                        <div className="w-6 h-6 flex items-center justify-center flex-shrink-0">
-                          <Image
-                            src="/animated-icons/wired-outline-3090-mail-open-document-in-reveal.webp"
-                            alt="Inbox"
-                            width={24}
-                            height={24}
-                            unoptimized
-                          />
-                        </div>
-                        <span>Inbox</span>
-                      </div>
-                      <span
-                        className={`text-[10px] px-1.5 py-0.5 rounded-full font-bold ${
-                          currentNav === 'inbox'
-                            ? 'bg-emerald-50 text-emerald-700 border border-emerald-200/70'
-                            : 'bg-slate-100 text-slate-600'
-                        }`}
-                      >
-                        {incomingMinisterial.length}
-                      </span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setCurrentNav('sent');
-                        setSelectedDirId(null);
-                      }}
-                      className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs transition ${
-                        currentNav === 'sent'
-                          ? 'bg-white text-slate-900 font-bold border border-slate-200/90 shadow-xs ring-1 ring-slate-900/5'
-                          : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/70 font-medium'
-                      }`}
-                    >
-                      <div className="flex items-center gap-3">
-                        <div className="w-6 h-6 flex items-center justify-center flex-shrink-0">
-                          <Image
-                            src="/animated-icons/wired-outline-177-mail-fast-in-assembly.webp"
-                            alt="Sent"
-                            width={24}
-                            height={24}
-                            unoptimized
-                          />
-                        </div>
-                        <span>Sent</span>
-                      </div>
-                      <span
-                        className={`text-[10px] px-1.5 py-0.5 rounded-full font-bold ${
-                          currentNav === 'sent'
-                            ? 'bg-emerald-50 text-emerald-700 border border-emerald-200/70'
-                            : 'bg-slate-100 text-slate-600'
-                        }`}
-                      >
-                        {stats?.sentCount || 0}
-                      </span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setCurrentNav('drafts');
-                        setSelectedDirId(null);
-                      }}
-                      className={`w-full flex items-center gap-3 px-3 py-2 rounded-xl text-xs transition ${
-                        currentNav === 'drafts'
-                          ? 'bg-white text-slate-900 font-bold border border-slate-200/90 shadow-xs ring-1 ring-slate-900/5'
-                          : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/70 font-medium'
-                      }`}
-                    >
-                      <div className="w-6 h-6 flex items-center justify-center flex-shrink-0">
-                        <Image
-                          src="/animated-icons/wired-outline-245-file-pencil-in-reveal.webp"
-                          alt="Drafts"
-                          width={24}
-                          height={24}
-                          unoptimized
-                        />
-                      </div>
-                      <span>Drafts</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setCurrentNav('archived');
-                        setSelectedDirId(null);
-                      }}
-                      className={`w-full flex items-center gap-3 px-3 py-2 rounded-xl text-xs transition ${
-                        currentNav === 'archived'
-                          ? 'bg-white text-slate-900 font-bold border border-slate-200/90 shadow-xs ring-1 ring-slate-900/5'
-                          : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/70 font-medium'
-                      }`}
-                    >
-                      <div className="w-6 h-6 flex items-center justify-center flex-shrink-0">
-                        <Image
-                          src="/animated-icons/wired-outline-12-layers-in-reveal.webp"
-                          alt="Archived"
-                          width={24}
-                          height={24}
-                          unoptimized
-                        />
-                      </div>
-                      <span>Archive</span>
-                    </button>
-                  </nav>
-                </div>
-
-                {/* Group: Approvals */}
-                <div>
-                  <div className="px-3 mb-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                    Approvals
-                  </div>
-                  <div className="space-y-1">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setCurrentNav('endorsements');
-                        setSelectedDirId(null);
-                      }}
-                      className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs transition ${
-                        currentNav === 'endorsements'
-                          ? 'bg-white text-slate-900 font-bold border border-slate-200/90 shadow-xs ring-1 ring-slate-900/5'
-                          : 'text-slate-700 hover:text-slate-900 hover:bg-slate-100/70 font-medium'
-                      }`}
-                    >
-                      <div className="flex items-center gap-2.5">
-                        <div className="w-6 h-6 flex items-center justify-center flex-shrink-0">
-                          <Image
-                            src="/animated-icons/wired-outline-3235-badge-ribbon-in-reveal.webp"
-                            alt="Seal"
-                            width={22}
-                            height={22}
-                            unoptimized
-                          />
-                        </div>
-                        <span className="whitespace-nowrap">Pending Approvals</span>
-                      </div>
-                      <span
-                        className={`font-bold text-[10px] px-1.5 py-0.5 rounded-full ${
-                          awaitingEndorsement.length > 0
-                            ? 'bg-red-100 text-red-800'
-                            : currentNav === 'endorsements'
-                            ? 'bg-emerald-50 text-emerald-700 border border-emerald-200/70'
-                            : 'bg-slate-100 text-slate-600'
-                        }`}
-                      >
-                        {awaitingEndorsement.length}
-                      </span>
-                    </button>
-                  </div>
-                </div>
-
-                {/* Group: Directorates (9) */}
-                <div>
-                  <div className="px-3 mb-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                    Directory Ledgers
-                  </div>
-                  <div className="space-y-0.5">
-                    {directories.map((dir) => {
-                      const isDirActive = currentNav === 'directory' && selectedDirId === dir.id;
-                      return (
-                        <button
-                          key={dir.id}
-                          type="button"
-                          onClick={() => {
-                            setCurrentNav('directory');
-                            setSelectedDirId(dir.id);
-                          }}
-                          className={`w-full flex items-center justify-between px-3 py-1.5 rounded-lg text-xs font-medium transition ${
-                            isDirActive
-                              ? 'bg-white text-slate-900 font-bold border border-slate-200/90 shadow-xs ring-1 ring-slate-900/5'
-                              : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/70'
-                          }`}
-                        >
-                          <div className="flex items-center gap-2.5 truncate">
-                            <Folder
-                              className={`w-4.5 h-4.5 flex-shrink-0 ${
-                                isDirActive ? 'text-emerald-600' : 'text-slate-400'
-                              }`}
-                            />
-                            <span className="truncate">{dir.code}</span>
-                          </div>
-                          <span
-                            className={`text-[10px] ${
-                              isDirActive ? 'text-emerald-700 font-bold' : 'text-emerald-600 font-medium'
-                            }`}
-                          >
-                            Active
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                {/* Group: Governance */}
-                <div>
-                  <div className="px-3 mb-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                    Governance
-                  </div>
-                  <div className="space-y-0.5 text-xs text-slate-600">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setCurrentNav('directories');
-                        setSelectedDirId(null);
-                      }}
-                      className={`w-full flex items-center gap-2.5 px-3 py-1.5 rounded-lg transition ${
-                        currentNav === 'directories'
-                          ? 'bg-white text-slate-900 font-bold border border-slate-200/90 shadow-xs ring-1 ring-slate-900/5'
-                          : 'hover:text-slate-900 hover:bg-slate-100/70'
-                      }`}
-                    >
-                      <Building2 className="w-5 h-5 text-slate-500 flex-shrink-0" />
-                      <span>Directorates Architecture</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setCurrentNav('users')}
-                      className={`w-full flex items-center gap-2.5 px-3 py-1.5 rounded-lg transition ${
-                        currentNav === 'users'
-                          ? 'bg-white text-slate-900 font-bold border border-slate-200/90 shadow-xs ring-1 ring-slate-900/5'
-                          : 'hover:text-slate-900 hover:bg-slate-100/70'
-                      }`}
-                    >
-                      <Users className="w-5 h-5 text-slate-500 flex-shrink-0" />
-                      <span>Staff Directory</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setCurrentNav('audit')}
-                      className={`w-full flex items-center gap-2.5 px-3 py-1.5 rounded-lg transition ${
-                        currentNav === 'audit'
-                          ? 'bg-white text-slate-900 font-bold border border-slate-200/90 shadow-xs ring-1 ring-slate-900/5'
-                          : 'hover:text-slate-900 hover:bg-slate-100/70'
-                      }`}
-                    >
-                      <FileText className="w-5 h-5 text-slate-500 flex-shrink-0" />
-                      <span>Audit Trail</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setCurrentNav('settings')}
-                      className={`w-full flex items-center gap-2.5 px-3 py-1.5 rounded-lg transition ${
-                        currentNav === 'settings'
-                          ? 'bg-white text-slate-900 font-bold border border-slate-200/90 shadow-xs ring-1 ring-slate-900/5'
-                          : 'hover:text-slate-900 hover:bg-slate-100/70'
-                      }`}
-                    >
-                      <Settings className="w-5 h-5 text-slate-500 flex-shrink-0" />
-                      <span>Website CMS &amp; Inquiries</span>
-                    </button>
-                  </div>
-                </div>
-              </>
-            )}
-
-            {/* ============================================================= */}
-            {/* DIRECTORY LEAD SIDEBAR                                        */}
-            {/* ============================================================= */}
-            {activeRole === 'Directory Lead' && (
-              <>
-                {/* Group: Letters */}
-                <div>
-                  <div className="px-3 mb-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                    Letters
-                  </div>
-                  <nav className="space-y-1">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setCurrentNav('dashboard');
-                        setSelectedDirId(null);
-                      }}
-                      className={`w-full flex items-center gap-3 px-3 py-2 rounded-xl text-xs transition ${
-                        currentNav === 'dashboard'
-                          ? 'bg-white text-slate-900 font-bold border border-slate-200/90 shadow-xs ring-1 ring-slate-900/5'
-                          : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/70 font-medium'
-                      }`}
-                    >
-                      <div className="w-6 h-6 flex items-center justify-center flex-shrink-0">
-                        <Image
-                          src="/animated-icons/wired-outline-63-home-in-reveal.webp"
-                          alt="Home"
-                          width={24}
-                          height={24}
-                          unoptimized
-                        />
-                      </div>
-                      <span>Dashboard</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setCurrentNav('directives');
-                        setSelectedDirId(null);
-                      }}
-                      className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs transition ${
-                        currentNav === 'directives'
-                          ? 'bg-white text-slate-900 font-bold border border-slate-200/90 shadow-xs ring-1 ring-slate-900/5'
-                          : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/70 font-medium'
-                      }`}
-                    >
-                      <div className="flex items-center gap-3">
-                        <div className="w-6 h-6 flex items-center justify-center flex-shrink-0">
-                          <Image
-                            src="/animated-icons/wired-outline-3090-mail-open-document-in-reveal.webp"
-                            alt="Inbox"
-                            width={24}
-                            height={24}
-                            unoptimized
-                          />
-                        </div>
-                        <span>Inbox</span>
-                      </div>
-                      <span
-                        className={`text-[10px] px-1.5 py-0.5 rounded-full font-bold ${
-                          currentNav === 'directives'
-                            ? 'bg-emerald-50 text-emerald-700 border border-emerald-200/70'
-                            : 'bg-slate-100 text-slate-600'
-                        }`}
-                      >
-                        {assignedDirectives.length}
-                      </span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setCurrentNav('sent');
-                        setSelectedDirId(null);
-                      }}
-                      className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs transition ${
-                        currentNav === 'sent'
-                          ? 'bg-white text-slate-900 font-bold border border-slate-200/90 shadow-xs ring-1 ring-slate-900/5'
-                          : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/70 font-medium'
-                      }`}
-                    >
-                      <div className="flex items-center gap-3">
-                        <div className="w-6 h-6 flex items-center justify-center flex-shrink-0">
-                          <Image
-                            src="/animated-icons/wired-outline-177-mail-fast-in-assembly.webp"
-                            alt="Sent"
-                            width={24}
-                            height={24}
-                            unoptimized
-                          />
-                        </div>
-                        <span>Sent</span>
-                      </div>
-                      <span
-                        className={`text-[10px] px-1.5 py-0.5 rounded-full font-bold ${
-                          currentNav === 'sent'
-                            ? 'bg-emerald-50 text-emerald-700 border border-emerald-200/70'
-                            : 'bg-slate-100 text-slate-600'
-                        }`}
-                      >
-                        {stats?.sentCount || 0}
-                      </span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setCurrentNav('drafts');
-                        setSelectedDirId(null);
-                      }}
-                      className={`w-full flex items-center gap-3 px-3 py-2 rounded-xl text-xs transition ${
-                        currentNav === 'drafts'
-                          ? 'bg-white text-slate-900 font-bold border border-slate-200/90 shadow-xs ring-1 ring-slate-900/5'
-                          : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/70 font-medium'
-                      }`}
-                    >
-                      <div className="w-6 h-6 flex items-center justify-center flex-shrink-0">
-                        <Image
-                          src="/animated-icons/wired-outline-245-file-pencil-in-reveal.webp"
-                          alt="Drafts"
-                          width={24}
-                          height={24}
-                          unoptimized
-                        />
-                      </div>
-                      <span>Drafts</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setCurrentNav('archived');
-                        setSelectedDirId(null);
-                      }}
-                      className={`w-full flex items-center gap-3 px-3 py-2 rounded-xl text-xs transition ${
-                        currentNav === 'archived'
-                          ? 'bg-white text-slate-900 font-bold border border-slate-200/90 shadow-xs ring-1 ring-slate-900/5'
-                          : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/70 font-medium'
-                      }`}
-                    >
-                      <div className="w-6 h-6 flex items-center justify-center flex-shrink-0">
-                        <Image
-                          src="/animated-icons/wired-outline-12-layers-in-reveal.webp"
-                          alt="Archive"
-                          width={24}
-                          height={24}
-                          unoptimized
-                        />
-                      </div>
-                      <span>Archive</span>
-                    </button>
-                  </nav>
-                </div>
-
-                {/* Group: Approvals */}
-                <div>
-                  <div className="px-3 mb-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                    Approvals
-                  </div>
-                  <div className="space-y-1">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setCurrentNav('clearance');
-                        setSelectedDirId(null);
-                      }}
-                      className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs transition ${
-                        currentNav === 'clearance'
-                          ? 'bg-white text-slate-900 font-bold border border-slate-200/90 shadow-xs ring-1 ring-slate-900/5'
-                          : 'text-slate-700 hover:text-slate-900 hover:bg-slate-100/70 font-medium'
-                      }`}
-                    >
-                      <div className="flex items-center gap-2.5">
-                        <div className="w-6 h-6 flex items-center justify-center flex-shrink-0">
-                          <Image
-                            src="/animated-icons/wired-outline-1933-hand-voting-in-reveal.webp"
-                            alt="Review"
-                            width={22}
-                            height={22}
-                            unoptimized
-                          />
-                        </div>
-                        <span>Pending Approvals</span>
-                      </div>
-                      <span
-                        className={`font-bold text-[10px] px-1.5 py-0.5 rounded-full ${
-                          subordinateQueue.length > 0
-                            ? 'bg-red-100 text-red-800'
-                            : currentNav === 'clearance'
-                            ? 'bg-emerald-50 text-emerald-700 border border-emerald-200/70'
-                            : 'bg-slate-100 text-slate-600'
-                        }`}
-                      >
-                        {subordinateQueue.length}
-                      </span>
-                    </button>
-                  </div>
-                </div>
-
-                {/* Group: Directory Officers */}
-                <div>
-                  <div className="px-3 mb-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                    My Directorate
-                  </div>
-                  <div className="space-y-0.5 text-xs text-slate-600">
-                    {currentUser?.directory_id && (() => {
-                      const myDir = directories.find((d) => d.id === currentUser.directory_id);
-                      if (!myDir) return null;
-                      const isDirActive = currentNav === 'directory' && selectedDirId === myDir.id;
-                      return (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setCurrentNav('directory');
-                            setSelectedDirId(myDir.id);
-                          }}
-                          className={`w-full flex items-center gap-2.5 px-3 py-1.5 rounded-lg transition ${
-                            isDirActive
-                              ? 'bg-white text-slate-900 font-bold border border-slate-200/90 shadow-xs ring-1 ring-slate-900/5'
-                              : 'hover:text-slate-900 hover:bg-slate-100/70'
-                          }`}
-                        >
-                          <Folder className={`w-4.5 h-4.5 flex-shrink-0 ${isDirActive ? 'text-emerald-600' : 'text-slate-400'}`} />
-                          <span>{myDir.code}</span>
-                        </button>
-                      );
-                    })()}
-                    <button
-                      type="button"
-                      onClick={() => setCurrentNav('users')}
-                      className={`w-full flex items-center gap-2.5 px-3 py-1.5 rounded-lg transition ${
-                        currentNav === 'users'
-                          ? 'bg-white text-slate-900 font-bold border border-slate-200/90 shadow-xs ring-1 ring-slate-900/5'
-                          : 'hover:text-slate-900 hover:bg-slate-100/70'
-                      }`}
-                    >
-                      <Users className="w-5 h-5 text-slate-500 flex-shrink-0" />
-                      <span>Directory Officers</span>
-                    </button>
-                  </div>
-                </div>
-              </>
-            )}
-
-            {/* ============================================================= */}
-            {/* OFFICER SIDEBAR                                               */}
-            {/* ============================================================= */}
-            {activeRole === 'Officer' && (
-              <>
-                {/* Group: Letters */}
-                <div>
-                  <div className="px-3 mb-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                    Letters
-                  </div>
-                  <nav className="space-y-1">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setCurrentNav('dashboard');
-                        setSelectedDirId(null);
-                      }}
-                      className={`w-full flex items-center gap-3 px-3 py-2 rounded-xl text-xs transition ${
-                        currentNav === 'dashboard'
-                          ? 'bg-white text-slate-900 font-bold border border-slate-200/90 shadow-xs ring-1 ring-slate-900/5'
-                          : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/70 font-medium'
-                      }`}
-                    >
-                      <div className="w-6 h-6 flex items-center justify-center flex-shrink-0">
-                        <Image
-                          src="/animated-icons/wired-outline-63-home-in-reveal.webp"
-                          alt="Home"
-                          width={24}
-                          height={24}
-                          unoptimized
-                        />
-                      </div>
-                      <span>Dashboard</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setCurrentNav('directives');
-                        setSelectedDirId(null);
-                      }}
-                      className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs transition ${
-                        currentNav === 'directives'
-                          ? 'bg-white text-slate-900 font-bold border border-slate-200/90 shadow-xs ring-1 ring-slate-900/5'
-                          : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/70 font-medium'
-                      }`}
-                    >
-                      <div className="flex items-center gap-3">
-                        <div className="w-6 h-6 flex items-center justify-center flex-shrink-0">
-                          <Image
-                            src="/animated-icons/wired-outline-3090-mail-open-document-in-reveal.webp"
-                            alt="Inbox"
-                            width={24}
-                            height={24}
-                            unoptimized
-                          />
-                        </div>
-                        <span>Inbox</span>
-                      </div>
-                      <span
-                        className={`text-[10px] px-1.5 py-0.5 rounded-full font-bold ${
-                          currentNav === 'directives'
-                            ? 'bg-emerald-50 text-emerald-700 border border-emerald-200/70'
-                            : 'bg-slate-100 text-slate-600'
-                        }`}
-                      >
-                        {assignedDirectives.length}
-                      </span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setCurrentNav('sent');
-                        setSelectedDirId(null);
-                      }}
-                      className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs transition ${
-                        currentNav === 'sent'
-                          ? 'bg-white text-slate-900 font-bold border border-slate-200/90 shadow-xs ring-1 ring-slate-900/5'
-                          : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/70 font-medium'
-                      }`}
-                    >
-                      <div className="flex items-center gap-3">
-                        <div className="w-6 h-6 flex items-center justify-center flex-shrink-0">
-                          <Image
-                            src="/animated-icons/wired-outline-177-mail-fast-in-assembly.webp"
-                            alt="Sent"
-                            width={24}
-                            height={24}
-                            unoptimized
-                          />
-                        </div>
-                        <span>Sent</span>
-                      </div>
-                      <span
-                        className={`text-[10px] px-1.5 py-0.5 rounded-full font-bold ${
-                          currentNav === 'sent'
-                            ? 'bg-emerald-50 text-emerald-700 border border-emerald-200/70'
-                            : 'bg-slate-100 text-slate-600'
-                        }`}
-                      >
-                        {stats?.sentCount || 0}
-                      </span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setCurrentNav('drafts');
-                        setSelectedDirId(null);
-                      }}
-                      className={`w-full flex items-center gap-3 px-3 py-2 rounded-xl text-xs transition ${
-                        currentNav === 'drafts'
-                          ? 'bg-white text-slate-900 font-bold border border-slate-200/90 shadow-xs ring-1 ring-slate-900/5'
-                          : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/70 font-medium'
-                      }`}
-                    >
-                      <div className="w-6 h-6 flex items-center justify-center flex-shrink-0">
-                        <Image
-                          src="/animated-icons/wired-outline-245-file-pencil-in-reveal.webp"
-                          alt="Drafts"
-                          width={24}
-                          height={24}
-                          unoptimized
-                        />
-                      </div>
-                      <span>Drafts</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setCurrentNav('archived');
-                        setSelectedDirId(null);
-                      }}
-                      className={`w-full flex items-center gap-3 px-3 py-2 rounded-xl text-xs transition ${
-                        currentNav === 'archived'
-                          ? 'bg-white text-slate-900 font-bold border border-slate-200/90 shadow-xs ring-1 ring-slate-900/5'
-                          : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/70 font-medium'
-                      }`}
-                    >
-                      <div className="w-6 h-6 flex items-center justify-center flex-shrink-0">
-                        <Image
-                          src="/animated-icons/wired-outline-12-layers-in-reveal.webp"
-                          alt="Archive"
-                          width={24}
-                          height={24}
-                          unoptimized
-                        />
-                      </div>
-                      <span>Archive</span>
-                    </button>
-                  </nav>
-                </div>
-
-                {/* Group: Directory */}
-                <div>
-                  <div className="px-3 mb-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                    Directory
-                  </div>
-                  <div className="space-y-0.5 text-xs text-slate-600">
-                    <button
-                      type="button"
-                      onClick={() => setCurrentNav('users')}
-                      className={`w-full flex items-center gap-2.5 px-3 py-1.5 rounded-lg transition ${
-                        currentNav === 'users'
-                          ? 'bg-white text-slate-900 font-bold border border-slate-200/90 shadow-xs ring-1 ring-slate-900/5'
-                          : 'hover:text-slate-900 hover:bg-slate-100/70'
-                      }`}
-                    >
-                      <Users className="w-5 h-5 text-slate-500 flex-shrink-0" />
-                      <span>Staff Directory</span>
-                    </button>
-                  </div>
-                </div>
-              </>
-            )}
-
-            {/* ============================================================= */}
-            {/* SYSTEM ADMIN SIDEBAR                                          */}
-            {/* ============================================================= */}
-            {activeRole === 'System Admin' && (
-              <>
-                {/* Group: System Cockpit */}
-                <div>
-                  <div className="px-3 mb-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                    System Cockpit
-                  </div>
-                  <nav className="space-y-1">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setCurrentNav('dashboard');
-                        setSelectedDirId(null);
-                      }}
-                      className={`w-full flex items-center gap-3 px-3 py-2 rounded-xl text-xs transition ${
-                        currentNav === 'dashboard'
-                          ? 'bg-white text-slate-900 font-bold border border-slate-200/90 shadow-xs ring-1 ring-slate-900/5'
-                          : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/70 font-medium'
-                      }`}
-                    >
-                      <div className="w-6 h-6 flex items-center justify-center flex-shrink-0">
-                        <Image
-                          src="/animated-icons/wired-outline-63-home-in-reveal.webp"
-                          alt="Home"
-                          width={24}
-                          height={24}
-                          unoptimized
-                        />
-                      </div>
-                      <span>System Overview</span>
-                    </button>
-                  </nav>
-                </div>
-
-                {/* Group: Administration */}
-                <div>
-                  <div className="px-3 mb-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                    Administration
-                  </div>
-                  <div className="space-y-0.5 text-xs text-slate-600">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setCurrentNav('directories');
-                        setSelectedDirId(null);
-                      }}
-                      className={`w-full flex items-center gap-2.5 px-3 py-1.5 rounded-lg transition ${
-                        currentNav === 'directories'
-                          ? 'bg-white text-slate-900 font-bold border border-slate-200/90 shadow-xs ring-1 ring-slate-900/5'
-                          : 'hover:text-slate-900 hover:bg-slate-100/70'
-                      }`}
-                    >
-                      <Building2 className="w-5 h-5 text-slate-500 flex-shrink-0" />
-                      <span>Directorates Architecture</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setCurrentNav('users')}
-                      className={`w-full flex items-center gap-2.5 px-3 py-1.5 rounded-lg transition ${
-                        currentNav === 'users'
-                          ? 'bg-white text-slate-900 font-bold border border-slate-200/90 shadow-xs ring-1 ring-slate-900/5'
-                          : 'hover:text-slate-900 hover:bg-slate-100/70'
-                      }`}
-                    >
-                      <Users className="w-5 h-5 text-slate-500 flex-shrink-0" />
-                      <span>Staff Accounts & Roles</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setCurrentNav('stamps')}
-                      className={`w-full flex items-center gap-2.5 px-3 py-1.5 rounded-lg transition ${
-                        currentNav === 'stamps'
-                          ? 'bg-white text-slate-900 font-bold border border-slate-200/90 shadow-xs ring-1 ring-slate-900/5'
-                          : 'hover:text-slate-900 hover:bg-slate-100/70'
-                      }`}
-                    >
-                      <ShieldCheck className="w-5 h-5 text-emerald-600 flex-shrink-0" />
-                      <span>Official Stamps &amp; Seals</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setCurrentNav('signatures')}
-                      className={`w-full flex items-center gap-2.5 px-3 py-1.5 rounded-lg transition ${
-                        currentNav === 'signatures'
-                          ? 'bg-white text-slate-900 font-bold border border-slate-200/90 shadow-xs ring-1 ring-slate-900/5'
-                          : 'hover:text-slate-900 hover:bg-slate-100/70'
-                      }`}
-                    >
-                      <Key className="w-5 h-5 text-purple-600 flex-shrink-0" />
-                      <span>Signatures &amp; PKI Keys</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setCurrentNav('templates')}
-                      className={`w-full flex items-center gap-2.5 px-3 py-1.5 rounded-lg transition ${
-                        currentNav === 'templates'
-                          ? 'bg-white text-slate-900 font-bold border border-slate-200/90 shadow-xs ring-1 ring-slate-900/5'
-                          : 'hover:text-slate-900 hover:bg-slate-100/70'
-                      }`}
-                    >
-                      <FileText className="w-5 h-5 text-blue-600 flex-shrink-0" />
-                      <span>Document Templates</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setCurrentNav('roles')}
-                      className={`w-full flex items-center gap-2.5 px-3 py-1.5 rounded-lg transition ${
-                        currentNav === 'roles'
-                          ? 'bg-white text-slate-900 font-bold border border-slate-200/90 shadow-xs ring-1 ring-slate-900/5'
-                          : 'hover:text-slate-900 hover:bg-slate-100/70'
-                      }`}
-                    >
-                      <Shield className="w-5 h-5 text-amber-600 flex-shrink-0" />
-                      <span>Roles &amp; RBAC Permissions</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setCurrentNav('audit')}
-                      className={`w-full flex items-center gap-2.5 px-3 py-1.5 rounded-lg transition ${
-                        currentNav === 'audit'
-                          ? 'bg-white text-slate-900 font-bold border border-slate-200/90 shadow-xs ring-1 ring-slate-900/5'
-                          : 'hover:text-slate-900 hover:bg-slate-100/70'
-                      }`}
-                    >
-                      <FileText className="w-5 h-5 text-slate-500 flex-shrink-0" />
-                      <span>Audit Trail Logs</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setCurrentNav('settings')}
-                      className={`w-full flex items-center gap-2.5 px-3 py-1.5 rounded-lg transition ${
-                        currentNav === 'settings'
-                          ? 'bg-white text-slate-900 font-bold border border-slate-200/90 shadow-xs ring-1 ring-slate-900/5'
-                          : 'hover:text-slate-900 hover:bg-slate-100/70'
-                      }`}
-                    >
-                      <Settings className="w-5 h-5 text-slate-500 flex-shrink-0" />
-                      <span>Website CMS &amp; Inquiries</span>
-                    </button>
-                  </div>
-                </div>
-              </>
-            )}
-
-          </div>
+          {/* Navigation Groups — Hierarchy & Permission-Driven Sidebar */}
+          <SidebarNav
+            currentNav={currentNav}
+            selectedDirId={selectedDirId}
+            onNavigate={(nav, dirId = null) => {
+              if (nav === 'roles') {
+                setRolesInitialTab('matrix');
+                setRolesInitialUserId(null);
+              }
+              setCurrentNav(nav);
+              setSelectedDirId(dirId);
+            }}
+            onCreateSignature={() => {
+              setCurrentNav('signatures');
+              setSelectedDirId(null);
+              setSigCreateSignal((s) => s + 1);
+            }}
+            onCreateStamp={() => {
+              setCurrentNav('stamps');
+              setSelectedDirId(null);
+              setStampCreateSignal((s) => s + 1);
+            }}
+            activeRole={activeRole}
+            currentUser={currentUser}
+            directories={directories}
+            counts={{
+              inbox: incomingMinisterial.length,
+              sent: stats?.sentCount || 0,
+              endorsements: awaitingEndorsement.length,
+              clearance: subordinateQueue.length,
+              directives: assignedDirectives.length,
+            }}
+            permissions={{
+              canReadLetters,
+              canCreateLetters,
+              canArchiveLetters,
+              canViewSignatures,
+              canCreateSignature,
+              canViewStamps,
+              canCreateStamp,
+              canViewTemplates,
+              canAccessUsers,
+              canAccessRoles,
+              canAccessDirectories,
+              canAccessAudit,
+              canAccessSettings,
+            }}
+          />
         </div>
 
         {/* Sidebar Bottom: Dawit's Role Switcher Component */}
@@ -1406,15 +649,17 @@ export const LetterDashboardLayout: React.FC = () => {
             </div>
 
             {/* Real-time Internal Directives Messaging */}
-            <button
-              type="button"
-              onClick={() => setIsMessagingDrawerOpen(true)}
-              title="Internal Directives & Correspondence Chat"
-              className="p-2 rounded-xl text-slate-600 hover:text-emerald-700 hover:bg-emerald-50 transition border border-slate-200/80 flex items-center gap-1.5 text-xs font-semibold cursor-pointer"
-            >
-              <MessageSquare className="w-4 h-4 text-emerald-600" />
-              <span className="hidden md:inline">Directives Chat</span>
-            </button>
+            {canUseChat && (
+              <button
+                type="button"
+                onClick={() => setIsMessagingDrawerOpen(true)}
+                title="Internal Directives & Correspondence Chat"
+                className="p-2 rounded-xl text-slate-600 hover:text-emerald-700 hover:bg-emerald-50 transition border border-slate-200/80 flex items-center gap-1.5 text-xs font-semibold cursor-pointer"
+              >
+                <MessageSquare className="w-4 h-4 text-emerald-600" />
+                <span className="hidden md:inline">Directives Chat</span>
+              </button>
+            )}
 
             {/* Real-time Notifications Bell */}
             <NotificationDropdown />
@@ -1440,14 +685,16 @@ export const LetterDashboardLayout: React.FC = () => {
             </button>
 
             {/* New Letter Compose Button */}
-            <button
-              type="button"
-              onClick={() => setIsComposeOpen(true)}
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 transition shadow-xs"
-            >
-              <Plus className="w-4 h-4" />
-              <span>New Letter</span>
-            </button>
+            {canCreateLetters && (
+              <button
+                type="button"
+                onClick={() => setIsComposeOpen(true)}
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 transition shadow-xs cursor-pointer"
+              >
+                <Plus className="w-4 h-4" />
+                <span>New Letter</span>
+              </button>
+            )}
           </div>
         </header>
 
@@ -2012,6 +1259,10 @@ export const LetterDashboardLayout: React.FC = () => {
                         letters={allLetters}
                         isLoading={isLettersLoading}
                         onSelectLetter={(id) => setSelectedLetterId(id)}
+                        onPreviewLetter={(id) => {
+                          setFullDocTab('document');
+                          setFullDocLetterId(id);
+                        }}
                       />
                     </section>
                   </>
@@ -2337,6 +1588,10 @@ export const LetterDashboardLayout: React.FC = () => {
                         )}
                         isLoading={isLettersLoading}
                         onSelectLetter={(id) => setSelectedLetterId(id)}
+                        onPreviewLetter={(id) => {
+                          setFullDocTab('document');
+                          setFullDocLetterId(id);
+                        }}
                       />
                     </section>
                   </>
@@ -2612,6 +1867,10 @@ export const LetterDashboardLayout: React.FC = () => {
                         letters={officerCompleted}
                         isLoading={isLettersLoading}
                         onSelectLetter={(id) => setSelectedLetterId(id)}
+                        onPreviewLetter={(id) => {
+                          setFullDocTab('document');
+                          setFullDocLetterId(id);
+                        }}
                       />
                     </section>
                   </>
@@ -2691,7 +1950,10 @@ export const LetterDashboardLayout: React.FC = () => {
                           {allLetters.slice(0, 8).map((l) => (
                             <div
                               key={l.id}
-                              onClick={() => setFullDocLetterId(l.id)}
+                              onClick={() => {
+                                setFullDocTab('document');
+                                setFullDocLetterId(l.id);
+                              }}
                               className="flex items-center justify-between p-3 rounded-xl bg-slate-50 border border-slate-100 hover:bg-emerald-50/50 hover:border-emerald-200 cursor-pointer transition"
                             >
                               <div className="flex items-center gap-3">
@@ -2707,7 +1969,9 @@ export const LetterDashboardLayout: React.FC = () => {
                                 <span className="font-bold text-slate-700">{l.approval_stage}</span>
                                 <span>·</span>
                                 <span className="font-mono text-[10px] text-slate-400">
-                                  SHA256: {l.id}f89...2e
+                                  {l.verification_hash
+                                    ? `${l.verification_hash.slice(0, 14)}...`
+                                    : l.tracking_number || `ID #${l.id}`}
                                 </span>
                               </div>
                             </div>
@@ -2784,11 +2048,11 @@ export const LetterDashboardLayout: React.FC = () => {
                     <span className="text-xs font-bold px-3 py-1.5 rounded-xl bg-slate-100 text-slate-800 border border-slate-200">
                       {viewLetters.length} {viewLetters.length === 1 ? 'Record' : 'Records'}
                     </span>
-                    {activeRole !== 'System Admin' && (
+                    {canCreateLetters && (
                       <button
                         type="button"
                         onClick={() => setIsComposeOpen(true)}
-                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 text-white font-bold text-xs hover:bg-emerald-700 transition shadow-xs"
+                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 text-white font-bold text-xs hover:bg-emerald-700 transition shadow-xs cursor-pointer"
                       >
                         <Plus className="w-3.5 h-3.5" />
                         <span>Compose Letter</span>
@@ -2803,6 +2067,10 @@ export const LetterDashboardLayout: React.FC = () => {
                     letters={viewLetters}
                     isLoading={isLettersLoading}
                     onSelectLetter={(id) => setSelectedLetterId(id)}
+                    onPreviewLetter={(id) => {
+                      setFullDocTab('document');
+                      setFullDocLetterId(id);
+                    }}
                   />
                 </div>
               </div>
@@ -2824,35 +2092,42 @@ export const LetterDashboardLayout: React.FC = () => {
             {/* =============================================================
                 VIEW: STAFF ACCOUNTS & ROLES (Module 3 - USR)
                 ============================================================= */}
-            {currentNav === 'users' && (
+            {currentNav === 'users' && canAccessUsers && (
               <UsersManager
                 onBackToDashboard={() => setCurrentNav('dashboard')}
                 directories={directories}
+                onNavigateToRolesAssignments={(userId) => {
+                  setRolesInitialTab('assignments');
+                  setRolesInitialUserId(userId ?? null);
+                  setCurrentNav('roles');
+                }}
               />
             )}
 
             {/* =============================================================
                 VIEW: OFFICIAL STAMPS & SEALS (Module 1 - STAMP)
                 ============================================================= */}
-            {currentNav === 'stamps' && activeRole === 'System Admin' && (
+            {currentNav === 'stamps' && canViewStamps && (
               <StampsManager
                 onBackToDashboard={() => setCurrentNav('dashboard')}
+                openCreateSignal={stampCreateSignal}
               />
             )}
 
             {/* =============================================================
                 VIEW: SIGNATURES & PKI KEYS (Module 1 - SIG)
                 ============================================================= */}
-            {currentNav === 'signatures' && activeRole === 'System Admin' && (
+            {currentNav === 'signatures' && canViewSignatures && (
               <SignaturesManager
                 onBackToDashboard={() => setCurrentNav('dashboard')}
+                openCreateSignal={sigCreateSignal}
               />
             )}
 
             {/* =============================================================
                 VIEW: DOCUMENT TEMPLATES (Module 2 - TPL)
                 ============================================================= */}
-            {currentNav === 'templates' && activeRole === 'System Admin' && (
+            {currentNav === 'templates' && canViewTemplates && (
               <TemplatesManager
                 onBackToDashboard={() => setCurrentNav('dashboard')}
               />
@@ -2861,9 +2136,11 @@ export const LetterDashboardLayout: React.FC = () => {
             {/* =============================================================
                 VIEW: ROLES & RBAC PERMISSIONS (Module 3 - RBAC)
                 ============================================================= */}
-            {currentNav === 'roles' && activeRole === 'System Admin' && (
+            {currentNav === 'roles' && canAccessRoles && (
               <RolesPermissionsManager
                 onBackToDashboard={() => setCurrentNav('dashboard')}
+                initialTab={rolesInitialTab}
+                initialUserId={rolesInitialUserId}
               />
             )}
 

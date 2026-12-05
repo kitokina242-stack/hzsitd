@@ -18,7 +18,12 @@ import {
   Clock,
   Sparkles,
   Info,
-  ArrowLeft
+  ArrowLeft,
+  Paperclip,
+  Download,
+  File as FileIcon,
+  Image as ImageIcon,
+  Loader2,
 } from 'lucide-react';
 import { useAppSelector } from '@/store';
 import {
@@ -27,12 +32,147 @@ import {
   useGetMessagesQuery,
   useSendMessageMutation,
   useGetConversationMembersQuery,
+  useGetMessageAttachmentsQuery,
+  useUploadMessageAttachmentMutation,
   Conversation,
-  ChatMessage
+  ChatMessage,
+  MessageAttachment,
 } from '@/modules/messagemodule/services/messageApi';
 import { useGetUsersQuery } from '@/modules/authmodule/services/authApi';
 import { useSocket } from '@/modules/messagemodule/hooks/useSocket';
 import { User } from '@/types/auth';
+
+const API_BASE_URL =
+  process.env.NEXT_PUBLIC_API_URL ||
+  process.env.NEXT_PUBLIC_BACKEND_URL ||
+  'https://letterportalbackend.onrender.com/api/v1';
+
+const formatFileSize = (bytes?: number): string => {
+  if (!bytes) return '0 B';
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+};
+
+const MessageAttachmentList: React.FC<{
+  message: ChatMessage;
+  isMe: boolean;
+  isOptimistic: boolean;
+  token: string | null;
+}> = ({ message, isMe, isOptimistic, token }) => {
+  const inlineAttachments = message.attachments;
+  const shouldFetchAttachments =
+    !isOptimistic &&
+    !Array.isArray(inlineAttachments) &&
+    (Boolean(message.attachment_count && message.attachment_count > 0) ||
+      message.message_text.startsWith('📎'));
+
+  const { data: fetchedResp, isFetching } = useGetMessageAttachmentsQuery(message.message_id, {
+    skip: !shouldFetchAttachments,
+  });
+
+  const attachments: MessageAttachment[] = inlineAttachments ?? fetchedResp?.data ?? [];
+  const [downloadingId, setDownloadingId] = useState<number | null>(null);
+
+  if (isFetching && attachments.length === 0) {
+    return (
+      <div className="mt-2 flex items-center gap-1.5 text-[11px] opacity-80">
+        <Loader2 className="w-3 h-3 animate-spin" />
+        <span>Loading attachments...</span>
+      </div>
+    );
+  }
+
+  if (attachments.length === 0) return null;
+
+  const handleDownload = async (att: MessageAttachment) => {
+    const filename = att.original_filename || att.filename || `attachment-${att.attachment_id}`;
+    if (att.url && /^(blob:|data:)/i.test(att.url)) {
+      const a = document.createElement('a');
+      a.href = att.url;
+      a.download = filename;
+      a.click();
+      return;
+    }
+
+    setDownloadingId(att.attachment_id);
+    try {
+      const authToken =
+        token || (typeof window !== 'undefined' ? localStorage.getItem('hzsitd_token') : null);
+      const endpoint = att.url
+        ? /^https?:\/\//i.test(att.url)
+          ? att.url
+          : `${API_BASE_URL.replace(/\/api(\/v1)?\/?$/, '')}${att.url.startsWith('/') ? '' : '/'}${att.url}`
+        : `${API_BASE_URL}/message-attachments/${att.attachment_id}/download`;
+
+      const res = await fetch(endpoint, {
+        headers: authToken ? { Authorization: `Bearer ${authToken}` } : undefined,
+      });
+      if (!res.ok) throw new Error(`Download failed (${res.status})`);
+      const blob = await res.blob();
+      const objectUrl = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = objectUrl;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+    } catch (err) {
+      console.error('Failed to download message attachment:', err);
+    } finally {
+      setDownloadingId(null);
+    }
+  };
+
+  return (
+    <div className="mt-2 space-y-1.5">
+      {attachments.map((att) => {
+        const name = att.original_filename || att.filename || `Attachment #${att.attachment_id}`;
+        const isImage =
+          att.mime_type?.startsWith('image/') || /\.(png|jpe?g|gif|webp)$/i.test(name);
+        const isDownloading = downloadingId === att.attachment_id;
+
+        return (
+          <button
+            key={att.attachment_id}
+            type="button"
+            onClick={() => handleDownload(att)}
+            disabled={isDownloading || att.attachment_id < 0}
+            className={`w-full flex items-center justify-between gap-2.5 px-2.5 py-2 rounded-xl border text-left transition cursor-pointer ${
+              isMe
+                ? 'bg-emerald-950/35 border-white/20 hover:bg-emerald-950/50 text-white'
+                : 'bg-slate-900/70 border-slate-600/60 hover:bg-slate-900 text-slate-100'
+            }`}
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              <div
+                className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
+                  isMe ? 'bg-white/15 text-white' : 'bg-emerald-500/15 text-emerald-400'
+                }`}
+              >
+                {isImage ? <ImageIcon className="w-3.5 h-3.5" /> : <FileIcon className="w-3.5 h-3.5" />}
+              </div>
+              <div className="min-w-0">
+                <div className="text-[11px] font-semibold truncate max-w-[200px]" title={name}>
+                  {name}
+                </div>
+                <div className="text-[10px] opacity-75">{formatFileSize(att.file_size_bytes)}</div>
+              </div>
+            </div>
+            <div className="shrink-0">
+              {isDownloading ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <Download className="w-3.5 h-3.5 opacity-80" />
+              )}
+            </div>
+          </button>
+        );
+      })}
+    </div>
+  );
+};
 
 interface MessagingDrawerProps {
   isOpen: boolean;
@@ -48,6 +188,7 @@ export const MessagingDrawer: React.FC<MessagingDrawerProps> = ({
   initialLetterSubject
 }) => {
   const currentUser = useAppSelector((state) => state.auth.user);
+  const authToken = useAppSelector((state) => state.auth.token);
   const currentUserId = currentUser?.id ?? currentUser?.user_id ?? 1;
   const { socket, isConnected } = useSocket();
 
@@ -62,6 +203,8 @@ export const MessagingDrawer: React.FC<MessagingDrawerProps> = ({
 
   const [createConversationApi, { isLoading: isCreatingConv }] = useCreateConversationMutation();
   const [sendMessageApi, { isLoading: isSending }] = useSendMessageMutation();
+  const [uploadMessageAttachmentApi, { isLoading: isUploadingAttachment }] =
+    useUploadMessageAttachmentMutation();
 
   // Normalize Users List (Live API + Fallback to government personas if offline)
   const availableUsers: User[] = useMemo(() => {
@@ -95,6 +238,9 @@ export const MessagingDrawer: React.FC<MessagingDrawerProps> = ({
   const [searchFilter, setSearchFilter] = useState('');
   const [categoryFilter, setCategoryFilter] = useState<'all' | 'direct' | 'group'>('all');
   const [localMessages, setLocalMessages] = useState<ChatMessage[]>([]);
+  const [pendingFiles, setPendingFiles] = useState<File[]>([]);
+  const [attachmentError, setAttachmentError] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   // "Start New Conversation" State
   const [isCreatingNew, setIsCreatingNew] = useState(false);
@@ -232,17 +378,47 @@ export const MessagingDrawer: React.FC<MessagingDrawerProps> = ({
     }
   };
 
-  // Handlers for sending messages
+  const handleFileSelection = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const selected = Array.from(e.target.files || []);
+    if (selected.length === 0) return;
+    setAttachmentError(null);
+    const maxBytes = 15 * 1024 * 1024;
+    const oversized = selected.find((f) => f.size > maxBytes);
+    if (oversized) {
+      setAttachmentError(`"${oversized.name}" exceeds the 15 MB per-file attachment limit.`);
+      e.target.value = '';
+      return;
+    }
+    setPendingFiles((prev) => [...prev, ...selected]);
+    e.target.value = '';
+  };
+
+  // Handlers for sending messages (with optional file attachments)
   const handleSendMessage = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!inputText.trim() || !activeConvId) return;
+    if ((!inputText.trim() && pendingFiles.length === 0) || !activeConvId) return;
 
-    const text = inputText.trim();
+    const filesToUpload = [...pendingFiles];
+    const text =
+      inputText.trim() ||
+      `📎 Attached ${filesToUpload.length} file${filesToUpload.length > 1 ? 's' : ''}`;
     setInputText('');
+    setPendingFiles([]);
+    setAttachmentError(null);
+
+    const tempId = -Date.now();
+    const optimisticAttachments: MessageAttachment[] = filesToUpload.map((f, idx) => ({
+      attachment_id: -(idx + 1),
+      original_filename: f.name,
+      filename: f.name,
+      mime_type: f.type,
+      file_size_bytes: f.size,
+      url: URL.createObjectURL(f),
+    }));
 
     // Instant optimistic update
     const optimisticMessage: ChatMessage = {
-      message_id: Date.now(),
+      message_id: tempId,
       conversation_id: activeConvId,
       sender_id: currentUserId,
       sender_name: currentUser?.full_name || 'You',
@@ -254,7 +430,8 @@ export const MessagingDrawer: React.FC<MessagingDrawerProps> = ({
         email: currentUser?.email
       },
       message_text: text,
-      sent_at: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+      sent_at: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+      attachments: optimisticAttachments.length > 0 ? optimisticAttachments : undefined,
     };
 
     setLocalMessages((prev) => [...prev, optimisticMessage]);
@@ -265,17 +442,54 @@ export const MessagingDrawer: React.FC<MessagingDrawerProps> = ({
         message_text: text
       }).unwrap();
 
+      const realMessageId = res.data?.message_id;
+      const uploadedAttachments: MessageAttachment[] = [];
+
+      if (realMessageId && filesToUpload.length > 0) {
+        for (const file of filesToUpload) {
+          try {
+            const attRes = await uploadMessageAttachmentApi({
+              message_id: realMessageId,
+              conversation_id: activeConvId,
+              file,
+            }).unwrap();
+            if (attRes?.data) {
+              uploadedAttachments.push(attRes.data);
+            }
+          } catch (uploadErr) {
+            console.error('Failed to upload message attachment:', uploadErr);
+            setAttachmentError(`Message sent, but failed to upload "${file.name}".`);
+          }
+        }
+
+        if (uploadedAttachments.length > 0) {
+          setLocalMessages((prev) =>
+            prev.map((m) =>
+              m.message_id === tempId || m.message_id === realMessageId
+                ? {
+                    ...m,
+                    message_id: realMessageId,
+                    attachments: uploadedAttachments,
+                  }
+                : m
+            )
+          );
+        }
+      }
+
       if (socket && isConnected) {
         socket.emit('message:send', {
           conversation_id: activeConvId,
-          message_id: res.data?.message_id,
+          message_id: realMessageId,
           message_text: text,
           sender_id: currentUserId,
-          sender_name: currentUser?.full_name
+          sender_name: currentUser?.full_name,
+          attachments: uploadedAttachments,
         });
       }
     } catch (err: any) {
       console.warn('Live API send message failed; local state preserved', err);
+      setAttachmentError('Could not deliver message to server.');
     }
   };
 
@@ -962,7 +1176,13 @@ export const MessagingDrawer: React.FC<MessagingDrawerProps> = ({
                                 : 'bg-slate-800 border border-slate-700/80 text-slate-100 rounded-tl-xs shadow-sm'
                             }`}
                           >
-                            {msg.message_text}
+                            <div>{msg.message_text}</div>
+                            <MessageAttachmentList
+                              message={msg}
+                              isMe={isMe}
+                              isOptimistic={msg.message_id < 0}
+                              token={authToken}
+                            />
                           </div>
                         </div>
                       );
@@ -971,11 +1191,72 @@ export const MessagingDrawer: React.FC<MessagingDrawerProps> = ({
                   <div ref={messagesEndRef} />
                 </div>
 
+                {/* Pending File Attachments Preview & Error */}
+                {(pendingFiles.length > 0 || attachmentError) && (
+                  <div className="px-3 pt-2.5 pb-1 border-t border-slate-800 bg-slate-900/95 space-y-1.5 shrink-0">
+                    {attachmentError && (
+                      <div className="flex items-center justify-between text-[11px] text-rose-300 bg-rose-500/10 border border-rose-500/30 rounded-lg px-2.5 py-1.5">
+                        <span>{attachmentError}</span>
+                        <button
+                          type="button"
+                          onClick={() => setAttachmentError(null)}
+                          className="text-rose-200 hover:text-white ml-2"
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                      </div>
+                    )}
+                    {pendingFiles.length > 0 && (
+                      <div className="flex flex-wrap gap-1.5">
+                        {pendingFiles.map((file, idx) => (
+                          <div
+                            key={`${file.name}-${idx}`}
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-800 border border-slate-700 text-[11px] text-slate-200"
+                          >
+                            <Paperclip className="w-3 h-3 text-emerald-400 shrink-0" />
+                            <span className="truncate max-w-[160px] font-medium">{file.name}</span>
+                            <span className="text-[10px] text-slate-400">
+                              ({formatFileSize(file.size)})
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setPendingFiles((prev) => prev.filter((_, i) => i !== idx))
+                              }
+                              className="text-slate-400 hover:text-rose-400 ml-0.5 cursor-pointer"
+                              title="Remove file"
+                            >
+                              <X className="w-3 h-3" />
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+
                 {/* Message Input Bar */}
                 <form
                   onSubmit={handleSendMessage}
                   className="p-3 border-t border-slate-800 bg-slate-900/90 flex items-center gap-2 shrink-0"
                 >
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    multiple
+                    accept=".pdf,.png,.jpg,.jpeg,.webp,.doc,.docx,.xls,.xlsx,.txt,.csv"
+                    onChange={handleFileSelection}
+                    className="hidden"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    disabled={isSending || isUploadingAttachment}
+                    className="p-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 hover:text-emerald-400 disabled:opacity-50 transition cursor-pointer"
+                    title="Attach file (PDF, image, document)"
+                  >
+                    <Paperclip className="w-4 h-4" />
+                  </button>
                   <input
                     type="text"
                     value={inputText}
@@ -985,11 +1266,15 @@ export const MessagingDrawer: React.FC<MessagingDrawerProps> = ({
                   />
                   <button
                     type="submit"
-                    disabled={!inputText.trim() || isSending}
+                    disabled={(!inputText.trim() && pendingFiles.length === 0) || isSending || isUploadingAttachment}
                     className="p-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white disabled:opacity-50 transition shadow-sm cursor-pointer"
                     title="Send Message"
                   >
-                    <Send className="w-4 h-4" />
+                    {isSending || isUploadingAttachment ? (
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    ) : (
+                      <Send className="w-4 h-4" />
+                    )}
                   </button>
                 </form>
               </>

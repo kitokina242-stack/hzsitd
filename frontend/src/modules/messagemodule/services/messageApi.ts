@@ -38,6 +38,19 @@ export interface CreateConversationRequest {
   member_ids: number[]; // Required per OpenAPI spec: User IDs to include besides the creator
 }
 
+export interface MessageAttachment {
+  attachment_id: number;
+  message_id?: number;
+  uploaded_by?: number;
+  original_filename?: string;
+  filename?: string;
+  storage_key?: string;
+  mime_type?: string;
+  file_size_bytes: number;
+  uploaded_at?: string;
+  url?: string;
+}
+
 export interface ChatMessage {
   message_id: number;
   conversation_id: number;
@@ -54,12 +67,8 @@ export interface ChatMessage {
   sent_at: string;
   edited_at?: string | null;
   deleted_at?: string | null;
-  attachments?: Array<{
-    attachment_id: number;
-    filename: string;
-    file_size_bytes: number;
-    url: string;
-  }>;
+  attachment_count?: number;
+  attachments?: MessageAttachment[];
 }
 
 export const messageApi = apiSlice.injectEndpoints({
@@ -214,6 +223,50 @@ export const messageApi = apiSlice.injectEndpoints({
       ],
     }),
 
+    getMessageAttachments: builder.query<
+      { success: boolean; data: MessageAttachment[] },
+      number
+    >({
+      query: (messageId) => `/messages/${messageId}/attachments`,
+      providesTags: (_result, _error, messageId) => [
+        { type: 'Messages', id: `att-${messageId}` },
+      ],
+    }),
+
+    uploadMessageAttachment: builder.mutation<
+      { success: boolean; data: MessageAttachment },
+      { message_id: number; conversation_id: number; file: File }
+    >({
+      query: ({ message_id, file }) => {
+        const body = new FormData();
+        body.append('file', file);
+        return {
+          url: `/messages/${message_id}/attachments`,
+          method: 'POST',
+          body,
+        };
+      },
+      invalidatesTags: (_result, _error, { message_id, conversation_id }) => [
+        { type: 'Messages', id: conversation_id },
+        { type: 'Messages', id: `att-${message_id}` },
+        'Conversations',
+      ],
+    }),
+
+    deleteMessageAttachment: builder.mutation<
+      { success: boolean; message?: string },
+      { attachment_id: number; message_id: number; conversation_id: number }
+    >({
+      query: ({ attachment_id }) => ({
+        url: `/message-attachments/${attachment_id}`,
+        method: 'DELETE',
+      }),
+      invalidatesTags: (_result, _error, { message_id, conversation_id }) => [
+        { type: 'Messages', id: conversation_id },
+        { type: 'Messages', id: `att-${message_id}` },
+      ],
+    }),
+
     getNotifications: builder.query<
       {
         success: boolean;
@@ -270,6 +323,10 @@ export const {
   useSendMessageMutation,
   useEditMessageMutation,
   useDeleteMessageMutation,
+  useGetMessageAttachmentsQuery,
+  useLazyGetMessageAttachmentsQuery,
+  useUploadMessageAttachmentMutation,
+  useDeleteMessageAttachmentMutation,
   useGetNotificationsQuery,
   useGetUnreadNotificationsCountQuery,
   useMarkNotificationReadMutation,

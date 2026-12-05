@@ -75,6 +75,15 @@ export const securityAssetsApi = apiSlice.injectEndpoints({
       providesTags: ['Stamps', 'Stamp'],
     }),
 
+    getStampById: builder.query<{ success: boolean; data: Stamp }, number>({
+      query: (stampId) => `/stamps/${stampId}`,
+      transformResponse: (response: any) => ({
+        success: response?.success ?? true,
+        data: response?.data ?? response,
+      }),
+      providesTags: (_res, _err, id) => [{ type: 'Stamps', id }],
+    }),
+
     createStamp: builder.mutation<
       { success: boolean; data: Stamp },
       { stamp_name: string; stamp_image_url: string; directory_id?: number | null; is_active?: boolean }
@@ -147,6 +156,15 @@ export const securityAssetsApi = apiSlice.injectEndpoints({
       providesTags: ['Signatures'],
     }),
 
+    getSignatureById: builder.query<{ success: boolean; data: Signature }, number>({
+      query: (signatureId) => `/signatures/${signatureId}`,
+      transformResponse: (response: any) => ({
+        success: response?.success ?? true,
+        data: response?.data ?? response,
+      }),
+      providesTags: (_res, _err, id) => [{ type: 'Signatures', id }],
+    }),
+
     createSignature: builder.mutation<
       { success: boolean; data: Signature },
       { signature_type: string; signature_reference?: string | null; signature_image_url?: string | null }
@@ -211,6 +229,15 @@ export const securityAssetsApi = apiSlice.injectEndpoints({
       providesTags: ['Templates'],
     }),
 
+    getTemplateById: builder.query<{ success: boolean; data: LetterTemplate }, number>({
+      query: (templateId) => `/templates/${templateId}`,
+      transformResponse: (response: any) => ({
+        success: response?.success ?? true,
+        data: response?.data ?? response,
+      }),
+      providesTags: (_res, _err, id) => [{ type: 'Templates', id }],
+    }),
+
     createTemplate: builder.mutation<
       { success: boolean; data: LetterTemplate },
       { template_name: string; description?: string | null; directory_id?: number | null; is_active?: boolean }
@@ -264,6 +291,35 @@ export const securityAssetsApi = apiSlice.injectEndpoints({
       query: () => '/roles',
       providesTags: ['Roles'],
     }),
+    createRole: builder.mutation<
+      { success: boolean; data: Role },
+      { role_name: string; description?: string | null }
+    >({
+      query: (body) => ({
+        url: '/roles',
+        method: 'POST',
+        body,
+      }),
+      invalidatesTags: ['Roles'],
+    }),
+    updateRole: builder.mutation<
+      { success: boolean; data: Role },
+      { role_id: number; role_name?: string; description?: string | null }
+    >({
+      query: ({ role_id, ...body }) => ({
+        url: `/roles/${role_id}`,
+        method: 'PATCH',
+        body,
+      }),
+      invalidatesTags: (_res, _err, { role_id }) => ['Roles', { type: 'Roles', id: role_id }],
+    }),
+    deleteRole: builder.mutation<{ success: boolean; message?: string }, number>({
+      query: (role_id) => ({
+        url: `/roles/${role_id}`,
+        method: 'DELETE',
+      }),
+      invalidatesTags: ['Roles'],
+    }),
     getRolePermissions: builder.query<{ success: boolean; data: Permission[] }, number>({
       query: (roleId) => `/roles/${roleId}/permissions`,
       providesTags: (_res, _err, roleId) => [{ type: 'Roles', id: roleId }, 'Permissions'],
@@ -271,6 +327,46 @@ export const securityAssetsApi = apiSlice.injectEndpoints({
     getPermissions: builder.query<{ success: boolean; data: Permission[] }, void>({
       query: () => '/permissions?limit=100',
       providesTags: ['Permissions'],
+    }),
+    createPermission: builder.mutation<
+      { success: boolean; data: Permission },
+      { permission_code: string; permission_name: string; description?: string | null }
+    >({
+      query: (body) => ({
+        url: '/permissions',
+        method: 'POST',
+        body,
+      }),
+      invalidatesTags: ['Permissions'],
+    }),
+    updatePermission: builder.mutation<
+      { success: boolean; data: Permission },
+      { permission_id: number; permission_name?: string; description?: string | null }
+    >({
+      query: ({ permission_id, ...body }) => ({
+        url: `/permissions/${permission_id}`,
+        method: 'PATCH',
+        body,
+      }),
+      invalidatesTags: ['Permissions', 'Roles'],
+    }),
+    deletePermission: builder.mutation<{ success: boolean; message?: string }, number>({
+      query: (permission_id) => ({
+        url: `/permissions/${permission_id}`,
+        method: 'DELETE',
+      }),
+      invalidatesTags: ['Permissions', 'Roles'],
+    }),
+    replaceRolePermissions: builder.mutation<
+      { success: boolean; message?: string; data?: Permission[] },
+      { role_id: number; permission_ids: number[] }
+    >({
+      query: ({ role_id, permission_ids }) => ({
+        url: `/roles/${role_id}/permissions`,
+        method: 'PUT',
+        body: { permission_ids },
+      }),
+      invalidatesTags: (_res, _err, { role_id }) => ['Roles', { type: 'Roles', id: role_id }, 'Permissions'],
     }),
     assignRolePermission: builder.mutation<
       { success: boolean; message: string },
@@ -298,22 +394,32 @@ export const securityAssetsApi = apiSlice.injectEndpoints({
 
 export const {
   useGetStampsQuery,
+  useGetStampByIdQuery,
   useCreateStampMutation,
   useUpdateStampMutation,
   useDeleteStampMutation,
   useUploadStampImageMutation,
   useGetSignaturesQuery,
+  useGetSignatureByIdQuery,
   useCreateSignatureMutation,
   useUpdateSignatureMutation,
   useUploadSignatureImageMutation,
   useGetTemplatesQuery,
+  useGetTemplateByIdQuery,
   useCreateTemplateMutation,
   useUpdateTemplateMutation,
   useDeleteTemplateMutation,
   useUploadTemplateFileMutation,
   useGetRolesQuery,
+  useCreateRoleMutation,
+  useUpdateRoleMutation,
+  useDeleteRoleMutation,
   useGetRolePermissionsQuery,
   useGetPermissionsQuery,
+  useCreatePermissionMutation,
+  useUpdatePermissionMutation,
+  useDeletePermissionMutation,
+  useReplaceRolePermissionsMutation,
   useAssignRolePermissionMutation,
   useRevokeRolePermissionMutation,
 } = securityAssetsApi;

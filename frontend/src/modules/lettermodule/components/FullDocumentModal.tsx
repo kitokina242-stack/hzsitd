@@ -11,20 +11,19 @@ import {
 } from '../services/letterApi';
 import {
   useLtrGetLetterTimelineQuery,
-  useLtrGetTemplateHtmlQuery,
   useLtrReceiveLetterMutation,
   useLtrCloseLetterMutation,
   useLtrArchiveLetterMutation,
   useLtrUnarchiveLetterMutation,
   getApiError,
 } from '../services/letters.api';
-import {
-  useGetSignaturesQuery,
-  useGetStampsQuery,
-  useGetTemplatesQuery,
-} from '../services/securityAssetsApi';
 import { useAppSelector } from '@/store';
 import { StatusPill } from './StatusPill';
+import { LetterTemplateFrame } from './LetterTemplateFrame';
+import {
+  useResolvedLetterTemplate,
+  resolveLetterAssetUrl,
+} from '../hooks/useResolvedLetterTemplate';
 import {
   X,
   Printer,
@@ -41,17 +40,8 @@ import {
   ExternalLink,
   Upload,
   Plus,
-  AlertTriangle,
   FileCode,
 } from 'lucide-react';
-import { formatEthiopianDate } from '../utils/ethiopianDate';
-import {
-  DEFAULT_TEMPLATE,
-  renderTemplate,
-  resolveTemplateUrl,
-  textToHtml,
-  type TemplateData,
-} from '../utils/letterTemplate';
 
 interface FullDocumentModalProps {
   letterId: number | null;
@@ -59,18 +49,6 @@ interface FullDocumentModalProps {
   initialTab?: 'document' | 'pdf' | 'attachments' | 'timeline' | 'minutes';
   onClose: () => void;
 }
-
-const BACKEND_ORIGIN = (
-  process.env.NEXT_PUBLIC_API_URL ||
-  process.env.NEXT_PUBLIC_BACKEND_URL ||
-  'https://letterportalbackend.onrender.com/api/v1'
-).replace(/\/api(\/v1)?\/?$/, '');
-
-const resolveAssetUrl = (pathOrUrl?: string | null): string => {
-  if (!pathOrUrl) return '';
-  if (/^(https?:|blob:|data:)/i.test(pathOrUrl)) return pathOrUrl;
-  return `${BACKEND_ORIGIN}${pathOrUrl.startsWith('/') ? '' : '/'}${pathOrUrl}`;
-};
 
 export const FullDocumentModal: React.FC<FullDocumentModalProps> = ({
   letterId,
@@ -99,9 +77,6 @@ export const FullDocumentModal: React.FC<FullDocumentModalProps> = ({
   const { data: ltrTimelineData } = useLtrGetLetterTimelineQuery(letterId ?? 0, {
     skip: shouldSkip,
   });
-  const { data: stampsResp } = useGetStampsQuery(undefined, { skip: !isOpen });
-  const { data: signaturesResp } = useGetSignaturesQuery(undefined, { skip: !isOpen });
-  const { data: templatesResp } = useGetTemplatesQuery(undefined, { skip: !isOpen });
 
   const [executeAction, { isLoading: isActionLoading }] = useExecuteLetterActionMutation();
   const [receiveLetterApi, { isLoading: isReceiving }] = useLtrReceiveLetterMutation();
@@ -111,80 +86,14 @@ export const FullDocumentModal: React.FC<FullDocumentModalProps> = ({
   const [addComment, { isLoading: isCommentLoading }] = useAddLetterCommentMutation();
   const [attachFiles, { isLoading: isAttaching }] = useAttachFilesToLetterMutation();
   const [statusFeedback, setStatusFeedback] = useState('');
+  const [renderedSrcDoc, setRenderedSrcDoc] = useState('');
+  const [isWaitingTemplate, setIsWaitingTemplate] = useState(false);
 
   const letter = letterData?.letter;
 
-  // Lookup real template, signature & stamp by ID from backend lists
-  const templatesList = templatesResp?.data || [];
-  const stampsList = stampsResp?.data || [];
-  const signaturesList = signaturesResp?.data || [];
-
-  const matchedTemplate = useMemo(
-    () => templatesList.find((t) => Number(t.template_id) === Number(letter?.template_id)),
-    [templatesList, letter?.template_id]
-  );
-  const matchedStamp = useMemo(
-    () => stampsList.find((s) => Number(s.stamp_id) === Number(letter?.stamp_id)),
-    [stampsList, letter?.stamp_id]
-  );
-  const matchedSignature = useMemo(
-    () => signaturesList.find((sig) => Number(sig.signature_id) === Number(letter?.signature_id)),
-    [signaturesList, letter?.signature_id]
-  );
-
-  const templateKey =
-    letter?.template?.template_storage_key ?? matchedTemplate?.template_storage_key ?? null;
-  const templateName = letter?.template?.template_name ?? matchedTemplate?.template_name;
-  const templateUrl = templateKey ? resolveTemplateUrl(templateKey) : null;
-  const isGenerated = Boolean(letter?.letter_content || letter?.source_type === 'generated');
-
-  const {
-    data: templateHtml,
-    isFetching: isTemplateFetching,
-    isError: isTemplateError,
-  } = useLtrGetTemplateHtmlQuery(templateUrl ?? '', {
-    skip: !isOpen || !isGenerated || !templateUrl,
-  });
-
-  const templateData = useMemo<TemplateData>(() => {
-    if (!letter) return {} as TemplateData;
-    const dateStr = letter.letter_date || letter.created_at || '';
-    const rawContent = letter.letter_content ?? letter.body ?? '';
-    const bodyHtml =
-      rawContent && !/<\w+[^>]*>/.test(rawContent) ? textToHtml(rawContent) : rawContent;
-
-    const signatureImg =
-      letter.signature?.signature_image_url ??
-      matchedSignature?.signature_image_url ??
-      '';
-    const stampImg =
-      letter.stamp?.stamp_image_url ??
-      matchedStamp?.stamp_image_url ??
-      '';
-
-    return {
-      tracking_number: letter.tracking_number || letter.reference_no || '',
-      letter_date: dateStr,
-      letter_date_et: dateStr ? formatEthiopianDate(dateStr) || formatEthiopianDate(new Date(dateStr)) : '',
-      address: letter.address ?? '',
-      subject: letter.subject || '',
-      body: bodyHtml,
-      owning_directory_name: letter.owning_directory_name ?? letter.sender?.directory_name ?? letter.sender_dir_name ?? '',
-      received_directory_name: letter.recipient?.directory_name ?? letter.recipient_dir_name ?? '',
-      received_by_name: letter.recipient?.full_name ?? letter.assigned_officer_name ?? '',
-      received_username: letter.recipient?.full_name ?? letter.assigned_officer_name ?? '',
-      sender_name: letter.sender?.full_name ?? letter.sender_name ?? '',
-      sender_title: letter.sender?.title ?? letter.sender_title ?? '',
-      signature_image: signatureImg,
-      stamp_image: stampImg,
-    };
-  }, [letter, matchedSignature, matchedStamp]);
-
-  const templateSource =
-    templateUrl && templateHtml && !isTemplateError ? templateHtml : DEFAULT_TEMPLATE;
-  const srcDoc = useMemo(
-    () => renderTemplate(templateSource, templateData),
-    [templateSource, templateData]
+  const { isGenerated, templateKey, templateName, templateData } = useResolvedLetterTemplate(
+    letter,
+    isOpen && Boolean(letter)
   );
 
   // Merge uploaded/scanned letter files + supporting attachments cleanly
@@ -194,7 +103,7 @@ export const FullDocumentModal: React.FC<FullDocumentModalProps> = ({
       name: f.original_filename || f.file_name || `Letter Page ${f.page_number ?? idx + 1}`,
       mime: f.mime_type || 'application/pdf',
       size: f.file_size_bytes ?? 0,
-      url: resolveAssetUrl(f.url || f.file_url),
+      url: resolveLetterAssetUrl(f.url || f.file_url),
       role: f.file_role || 'original',
       createdAt: letter?.created_at,
     }));
@@ -204,7 +113,7 @@ export const FullDocumentModal: React.FC<FullDocumentModalProps> = ({
       name: a.original_name || a.filename || `Attachment ${idx + 1}`,
       mime: a.mime_type || 'application/octet-stream',
       size: a.file_size || 0,
-      url: resolveAssetUrl(a.file_path),
+      url: resolveLetterAssetUrl(a.file_path),
       role: 'attachment',
       createdAt: a.created_at,
     }));
@@ -242,8 +151,6 @@ export const FullDocumentModal: React.FC<FullDocumentModalProps> = ({
   if (!isOpen || !letterId) return null;
 
   const comments = letterData?.comments || [];
-  const isWaitingTemplate =
-    isGenerated && Boolean(templateUrl) && isTemplateFetching && !templateHtml;
 
   const formatFileSize = (bytes: number) => {
     if (!bytes) return '—';
@@ -263,8 +170,9 @@ export const FullDocumentModal: React.FC<FullDocumentModalProps> = ({
   };
 
   const handleDownloadHtml = () => {
+    if (!renderedSrcDoc) return;
     const fileName = letter?.tracking_number || letter?.reference_no || `letter-${letterId}`;
-    const blob = new Blob([srcDoc], { type: 'text/html;charset=utf-8' });
+    const blob = new Blob([renderedSrcDoc], { type: 'text/html;charset=utf-8' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
     a.download = `${fileName}.html`;
@@ -488,35 +396,15 @@ export const FullDocumentModal: React.FC<FullDocumentModalProps> = ({
                   </div>
 
                   {isGenerated ? (
-                    <div className="space-y-3">
-                      {templateUrl && isTemplateError && (
-                        <div
-                          role="alert"
-                          className="flex items-center gap-2 rounded-xl bg-amber-50 border border-amber-200 px-4 py-2.5 text-xs text-amber-800"
-                        >
-                          <AlertTriangle className="w-4 h-4 shrink-0 text-amber-600" />
-                          <span>
-                            The template HTML file could not be downloaded, so the standard layout is shown.
-                          </span>
-                        </div>
-                      )}
-
-                      <div className="w-full h-[640px] rounded-2xl overflow-hidden border border-slate-300 bg-slate-200 shadow-inner">
-                        {isWaitingTemplate ? (
-                          <div className="flex h-full items-center justify-center gap-2 text-xs text-slate-600">
-                            <div className="w-4 h-4 border-2 border-emerald-600 border-t-transparent rounded-full animate-spin" />
-                            <span>Loading official letter template…</span>
-                          </div>
-                        ) : (
-                          <iframe
-                            ref={frameRef}
-                            title="Official Letter"
-                            sandbox="allow-same-origin allow-modals"
-                            srcDoc={srcDoc}
-                            className="h-full w-full border-0"
-                          />
-                        )}
-                      </div>
+                    <div className="w-full h-[640px] rounded-2xl overflow-hidden border border-slate-300 bg-slate-200 shadow-inner">
+                      <LetterTemplateFrame
+                        templateKey={templateKey}
+                        data={templateData}
+                        title="Official Letter"
+                        frameRef={frameRef}
+                        onSrcDocChange={setRenderedSrcDoc}
+                        onWaitingChange={setIsWaitingTemplate}
+                      />
                     </div>
                   ) : (
                     /* Uploaded or Scanned letter files */

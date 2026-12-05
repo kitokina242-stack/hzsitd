@@ -34,14 +34,19 @@ import {
   useResetUserPasswordByAdminMutation,
   useGetRolesListQuery,
   useGetRoleAssignmentsQuery,
+  useCreateRoleAssignmentMutation,
+  useDeactivateRoleAssignmentMutation,
+  RoleAssignmentRecord,
 } from '../services/userManagementApi';
 import { useGetDirectoriesListQuery } from '@/modules/directories/services/directoryApi';
 import { mergeDirectories } from '@/modules/directories/constants/directories';
 import { useAppSelector } from '@/store';
+import { hasPermission, hasAnyPermission } from '@/modules/authmodule/utils/permissions';
 
 interface UsersManagerProps {
   onBackToDashboard: () => void;
   directories: Directory[];
+  onNavigateToRolesAssignments?: (userId?: number) => void;
 }
 
 const DEFAULT_STAFF: User[] = [
@@ -129,17 +134,33 @@ const DEFAULT_STAFF: User[] = [
 
 export const UsersManager: React.FC<UsersManagerProps> = ({
   onBackToDashboard,
-  directories
+  directories,
+  onNavigateToRolesAssignments,
 }) => {
+  const currentUser = useAppSelector((state) => state.auth.user);
   const activeRole = useAppSelector((state) => state.auth.activeRole);
-  const isAdmin = activeRole === 'System Admin';
+  const canCreateUsers = hasPermission(currentUser, activeRole, 'user.create');
+  const canManageStatus = hasPermission(currentUser, activeRole, 'user.manage_status');
+  const canResetPassword = hasPermission(currentUser, activeRole, 'user.reset_password');
+  const canAssignRoles = hasAnyPermission(currentUser, activeRole, [
+    'role_assignment.create',
+    'role_assignment.update',
+  ]);
+  const isAdmin =
+    activeRole === 'System Admin' ||
+    canCreateUsers ||
+    canManageStatus ||
+    canResetPassword ||
+    canAssignRoles;
 
   const { data: remoteData, isLoading: isUsersLoading, isError: isUsersError, refetch: refetchUsers } = useGetAdminUsersListQuery();
-  const { data: rolesData } = useGetRolesListQuery();
-  const { data: assignmentsData } = useGetRoleAssignmentsQuery();
+  const { data: rolesData } = useGetRolesListQuery(undefined, { skip: !canAssignRoles && activeRole !== 'System Admin' });
+  const { data: assignmentsData } = useGetRoleAssignmentsQuery(undefined, { skip: !canAssignRoles && activeRole !== 'System Admin' });
   const [createUserApi, { isLoading: isCreating }] = useCreateAdminUserMutation();
   const [setUserStatusApi] = useSetUserStatusMutation();
   const [resetPasswordApi] = useResetUserPasswordByAdminMutation();
+  const [createAssignmentApi, { isLoading: isAssigningRole }] = useCreateRoleAssignmentMutation();
+  const [deactivateAssignmentApi] = useDeactivateRoleAssignmentMutation();
 
   const [localStaff, setLocalStaff] = useState<User[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
@@ -151,6 +172,14 @@ export const UsersManager: React.FC<UsersManagerProps> = ({
   const [resetModalUser, setResetModalUser] = useState<User | null>(null);
   const [newPassword, setNewPassword] = useState('');
   const [resetSuccess, setResetSuccess] = useState<string | null>(null);
+
+  // Assign Role & Department Modal (Step 2 after creating user)
+  const [assignModalUser, setAssignModalUser] = useState<User | null>(null);
+  const [assignRoleId, setAssignRoleId] = useState<number | ''>('');
+  const [assignDirId, setAssignDirId] = useState<number | ''>('');
+  const [assignFeedback, setAssignFeedback] = useState<string | null>(null);
+  const [assignError, setAssignError] = useState<string | null>(null);
+  const [recentlyCreatedUserId, setRecentlyCreatedUserId] = useState<number | null>(null);
 
   // Synchronize directories across custom additions and defaults
   const [dirsUpdateTick, setDirsUpdateTick] = useState(0);
@@ -165,43 +194,42 @@ export const UsersManager: React.FC<UsersManagerProps> = ({
     [directories, dirsUpdateTick]
   );
 
-  // Form State
+  // Form State (Step 1: Pure User Creation — role & department assigned afterwards)
   const [firstName, setFirstName] = useState('');
   const [lastName, setLastName] = useState('');
   const [email, setEmail] = useState('');
   const [employeeNumber, setEmployeeNumber] = useState('');
   const [phone, setPhone] = useState('');
-  const [positionTitle, setPositionTitle] = useState('');
   const [password, setPassword] = useState('');
-  const [selectedDirectoryId, setSelectedDirectoryId] = useState<number>(() => {
-    const initial = mergeDirectories(directories);
-    return Number(initial[0]?.id || initial[0]?.directory_id || 1);
-  });
-  const [selectedRole, setSelectedRole] = useState<UserRole>('Officer');
   const [initialAccountStatus, setInitialAccountStatus] = useState<AccountStatus>('active');
   const [formError, setFormError] = useState<string | null>(null);
   const [formSuccess, setFormSuccess] = useState<string | null>(null);
+
+  const rolesList = rolesData?.data || [];
+  const assignmentsList: RoleAssignmentRecord[] = assignmentsData?.data || [];
 
   const staffList: User[] = useMemo(() => {
     const rawUsers = remoteData?.data;
     if (!Array.isArray(rawUsers)) return localStaff;
     const rolesById = new Map<number, string>(
-      (rolesData?.data || []).map((r) => [Number(r.role_id), r.role_name])
+      rolesList.map((r) => [Number(r.role_id), r.role_name])
     );
-    const assignByUser = new Map<number, { role_id: number; directory_id: number }>();
-    (assignmentsData?.data || []).forEach((a) => {
-      if (a.is_active && !assignByUser.has(Number(a.user_id))) {
-        assignByUser.set(Number(a.user_id), {
-          role_id: Number(a.role_id),
-          directory_id: Number(a.directory_id),
-        });
+    const assignByUser = new Map<number, RoleAssignmentRecord[]>();
+    assignmentsList.forEach((a) => {
+      if (a.is_active) {
+        const uid = Number(a.user_id);
+        const existing = assignByUser.get(uid) || [];
+        existing.push(a);
+        assignByUser.set(uid, existing);
       }
     });
 
     return rawUsers.map((u: any) => {
       const uid = Number(u.user_id ?? u.id);
-      const assignment = assignByUser.get(uid);
-      const roleName = u.role_name || (assignment ? rolesById.get(assignment.role_id) : undefined) || '';
+      const userAssignments = assignByUser.get(uid) || [];
+      const primaryAssign = userAssignments[0];
+      const roleName =
+        u.role_name || (primaryAssign ? rolesById.get(Number(primaryAssign.role_id)) : undefined) || '';
       const lowerRole = roleName.toLowerCase();
       const mappedRole: UserRole =
         lowerRole.includes('admin')
@@ -211,7 +239,7 @@ export const UsersManager: React.FC<UsersManagerProps> = ({
           : lowerRole.includes('director') || lowerRole.includes('lead')
           ? 'Directory Lead'
           : 'Officer';
-      const resolvedDirId = u.directory_id ?? assignment?.directory_id;
+      const resolvedDirId = u.directory_id ?? primaryAssign?.directory_id;
       const dirObj = availableDirectories.find(
         (d) => Number(d.id || d.directory_id) === Number(resolvedDirId)
       );
@@ -227,9 +255,20 @@ export const UsersManager: React.FC<UsersManagerProps> = ({
         email: u.email,
         phone: u.phone,
         role: mappedRole,
-        position_title: u.position_title || roleName || 'Government Officer',
+        position_title: u.position_title || roleName || 'Unassigned Staff',
         directory_id: resolvedDirId,
         directory_name: u.directory_name || dirObj?.name || dirObj?.directory_name,
+        role_assignments: userAssignments.map((a) => {
+          const d = availableDirectories.find(
+            (dir) => Number(dir.id || dir.directory_id) === Number(a.directory_id)
+          );
+          return {
+            role_id: a.role_id,
+            directory_id: a.directory_id,
+            role_name: rolesById.get(Number(a.role_id)) || `Role #${a.role_id}`,
+            directory_name: d?.name || d?.directory_name || `Dept #${a.directory_id}`,
+          };
+        }),
         account_status: (u.account_status || 'active') as AccountStatus,
         clearance_level: u.clearance_level,
         can_sign: u.can_sign,
@@ -238,7 +277,7 @@ export const UsersManager: React.FC<UsersManagerProps> = ({
         must_change_password: u.must_change_password,
       };
     });
-  }, [remoteData?.data, rolesData?.data, assignmentsData?.data, availableDirectories, localStaff]);
+  }, [remoteData?.data, rolesList, assignmentsList, availableDirectories, localStaff]);
 
   const generateNextEmployeeNumber = () => {
     const existingNums = staffList
@@ -253,23 +292,63 @@ export const UsersManager: React.FC<UsersManagerProps> = ({
   };
 
   const handleOpenCreateModal = () => {
-    const defaultDirId = Number(availableDirectories[0]?.id || availableDirectories[0]?.directory_id || 1);
     setFirstName('');
     setLastName('');
     setEmail('');
     setEmployeeNumber(generateNextEmployeeNumber());
     setPhone('+251 91 ');
     setPassword('');
-    setSelectedDirectoryId(defaultDirId);
-    setSelectedRole('Officer');
     setInitialAccountStatus('active');
     setFormError(null);
     setFormSuccess(null);
+    setRecentlyCreatedUserId(null);
     setIsModalOpen(true);
   };
 
-  const handleRoleChange = (newRole: UserRole) => {
-    setSelectedRole(newRole);
+  const openAssignModal = (user: User) => {
+    setAssignModalUser(user);
+    setAssignRoleId(rolesList[0]?.role_id ?? '');
+    setAssignDirId(
+      Number(availableDirectories[0]?.id || availableDirectories[0]?.directory_id || '') || ''
+    );
+    setAssignFeedback(null);
+    setAssignError(null);
+  };
+
+  const handleAssignRoleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!assignModalUser || !assignRoleId || !assignDirId) {
+      setAssignError('Please choose both a role and a department.');
+      return;
+    }
+    setAssignError(null);
+    setAssignFeedback(null);
+    try {
+      await createAssignmentApi({
+        user_id: assignModalUser.id,
+        role_id: Number(assignRoleId),
+        directory_id: Number(assignDirId),
+        is_active: true,
+      }).unwrap();
+      setAssignFeedback('Role and department assigned successfully.');
+      refetchUsers();
+    } catch (err: any) {
+      setAssignError(
+        err?.data?.error?.message || err?.data?.message || 'Failed to assign role and department.'
+      );
+    }
+  };
+
+  const handleDeactivateAssignment = async (assignmentId: number) => {
+    setAssignError(null);
+    try {
+      await deactivateAssignmentApi(assignmentId).unwrap();
+      refetchUsers();
+    } catch (err: any) {
+      setAssignError(
+        err?.data?.error?.message || err?.data?.message || 'Failed to remove assignment.'
+      );
+    }
   };
 
   const handleGeneratePassword = () => {
@@ -291,22 +370,6 @@ export const UsersManager: React.FC<UsersManagerProps> = ({
       return;
     }
 
-    const resolvedDir =
-      availableDirectories.find((d) => (d.id || d.directory_id) === selectedDirectoryId) ||
-      availableDirectories[0];
-    const resolvedDirId = Number(resolvedDir?.id || resolvedDir?.directory_id || selectedDirectoryId);
-
-    const resolvedPosition =
-      `${selectedRole} - ${resolvedDir?.short_name || resolvedDir?.name || 'HZSITD'}`;
-
-    const matchingRole = rolesData?.data?.find(
-      (r) =>
-        r.role_name.toLowerCase().includes(selectedRole.toLowerCase().split(' ')[0]) ||
-        (selectedRole === 'Department Head' && r.role_name.toLowerCase().includes('director')) ||
-        (selectedRole === 'Directory Lead' && r.role_name.toLowerCase().includes('director'))
-    );
-    const resolvedRoleId = matchingRole?.role_id || (selectedRole === 'System Admin' ? 1 : 2);
-
     const payload = {
       first_name: firstName.trim(),
       last_name: lastName.trim(),
@@ -315,32 +378,11 @@ export const UsersManager: React.FC<UsersManagerProps> = ({
       phone: phone.trim() || undefined,
       password,
       account_status: initialAccountStatus,
-      initial_directory_id: resolvedDirId,
-      initial_role_id: resolvedRoleId,
     };
 
     try {
-      let res;
-      try {
-        res = await createUserApi(payload).unwrap();
-      } catch (err: any) {
-        if (err?.status === 403 && payload.initial_role_id) {
-          const fallbackPayload = {
-            first_name: payload.first_name,
-            last_name: payload.last_name,
-            email: payload.email,
-            employee_number: payload.employee_number,
-            phone: payload.phone,
-            password: payload.password,
-            account_status: payload.account_status,
-          };
-          res = await createUserApi(fallbackPayload).unwrap();
-        } else {
-          throw err;
-        }
-      }
-
-      const newUserId = res?.data?.user_id || res?.data?.id;
+      const res = await createUserApi(payload).unwrap();
+      const newUserId = Number(res?.data?.user_id || res?.data?.id || 0);
       if (newUserId && initialAccountStatus === 'active') {
         try {
           await setUserStatusApi({ user_id: newUserId, account_status: 'active' }).unwrap();
@@ -349,17 +391,11 @@ export const UsersManager: React.FC<UsersManagerProps> = ({
         }
       }
 
-      setFormSuccess('Personnel account registered successfully in government records.');
-      setTimeout(() => {
-        setIsModalOpen(false);
-        setFormSuccess(null);
-        setFirstName('');
-        setLastName('');
-        setEmail('');
-        setEmployeeNumber('');
-        setPhone('');
-        setPassword('');
-      }, 1000);
+      setRecentlyCreatedUserId(newUserId || null);
+      setFormSuccess(
+        'User account created! Next, assign a role and department below or on the Roles & Permissions page.'
+      );
+      refetchUsers();
     } catch (err: any) {
       console.error('Failed to create user on server:', err);
       const apiMsg =
@@ -369,38 +405,7 @@ export const UsersManager: React.FC<UsersManagerProps> = ({
           ? err.data.error.details.map((d: any) => `${d.field}: ${d.message}`).join(', ')
           : null);
 
-      if (apiMsg) {
-        setFormError(apiMsg);
-      } else {
-        const newUser: User = {
-          id: Date.now(),
-          user_id: Date.now(),
-          employee_number: employeeNumber.trim() || generateNextEmployeeNumber(),
-          first_name: firstName.trim(),
-          last_name: lastName.trim(),
-          full_name: `${firstName.trim()} ${lastName.trim()}`.trim(),
-          username: email.split('@')[0],
-          email: email.trim(),
-          phone: phone.trim() || '+251 91 100 0000',
-          role: selectedRole,
-          position_title: resolvedPosition,
-          directory_id: resolvedDirId,
-          directory_name: resolvedDir?.name || 'Zonal Directorate',
-          account_status: initialAccountStatus,
-        };
-        setLocalStaff((prev) => [newUser, ...prev]);
-        setFormSuccess('Officer added (local offline session).');
-        setTimeout(() => {
-          setIsModalOpen(false);
-          setFormSuccess(null);
-          setFirstName('');
-          setLastName('');
-          setEmail('');
-          setEmployeeNumber('');
-          setPhone('');
-          setPassword('');
-        }, 1000);
-      }
+      setFormError(apiMsg || 'Could not create user account on server.');
     }
   };
 
@@ -493,14 +498,16 @@ export const UsersManager: React.FC<UsersManagerProps> = ({
                   {pendingCount} Pending Approval
                 </span>
               )}
-              <button
-                type="button"
-                onClick={handleOpenCreateModal}
-                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold text-white bg-purple-600 hover:bg-purple-700 transition shadow-sm cursor-pointer"
-              >
-                <UserPlus className="w-4 h-4" />
-                <span>Provision User Account</span>
-              </button>
+              {canCreateUsers && (
+                <button
+                  type="button"
+                  onClick={handleOpenCreateModal}
+                  className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold text-white bg-purple-600 hover:bg-purple-700 transition shadow-sm cursor-pointer"
+                >
+                  <UserPlus className="w-4 h-4" />
+                  <span>Create User Account</span>
+                </button>
+              )}
             </>
           ) : (
             <span className="text-xs font-bold px-3.5 py-1.5 rounded-xl bg-emerald-50 text-emerald-800 border border-emerald-200">
@@ -671,11 +678,32 @@ export const UsersManager: React.FC<UsersManagerProps> = ({
                       )}
                     </div>
                   )}
+                  {(user.role_assignments && user.role_assignments.length > 0) ? (
+                    <div className="pt-1.5 border-t border-slate-100 space-y-1">
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
+                        Assigned Roles &amp; Departments
+                      </span>
+                      <div className="flex flex-wrap gap-1">
+                        {user.role_assignments.map((ra, idx) => (
+                          <span
+                            key={`${ra.role_id}-${ra.directory_id}-${idx}`}
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-purple-50 text-purple-800 border border-purple-200 text-[10px] font-semibold"
+                          >
+                            {ra.role_name} · {ra.directory_name}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  ) : isAdmin ? (
+                    <div className="pt-1.5 border-t border-slate-100 text-[10px] text-amber-700 font-semibold">
+                      No role &amp; department assigned yet
+                    </div>
+                  ) : null}
                 </div>
               </div>
 
               {/* Action Buttons: Role-Adaptive (Quick Contact for Executive/Staff vs IT Admin Actions) */}
-              <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between gap-2">
+              <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between gap-2 flex-wrap">
                 {!isAdmin ? (
                   <>
                     <a
@@ -697,37 +725,56 @@ export const UsersManager: React.FC<UsersManagerProps> = ({
                       </a>
                     )}
                   </>
-                ) : isPending ? (
-                  <button
-                    type="button"
-                    onClick={() => handleToggleStatus(user, 'active')}
-                    className="w-full flex items-center justify-center gap-1.5 py-1.5 rounded-lg text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 transition cursor-pointer"
-                  >
-                    <Check className="w-3.5 h-3.5" />
-                    <span>Approve &amp; Activate</span>
-                  </button>
                 ) : (
                   <>
-                    <button
-                      type="button"
-                      onClick={() => setResetModalUser(user)}
-                      className="text-xs text-slate-600 hover:text-slate-900 font-semibold inline-flex items-center gap-1 cursor-pointer"
-                    >
-                      <Key className="w-3.5 h-3.5 text-slate-400" />
-                      <span>Reset Pass</span>
-                    </button>
+                    {canAssignRoles && (
+                      <button
+                        type="button"
+                        onClick={() => openAssignModal(user)}
+                        className="text-xs text-purple-700 hover:text-purple-900 bg-purple-50 hover:bg-purple-100 px-2.5 py-1 rounded-lg font-semibold inline-flex items-center gap-1 cursor-pointer transition"
+                      >
+                        <Shield className="w-3.5 h-3.5" />
+                        <span>Assign Role / Dept</span>
+                      </button>
+                    )}
 
-                    <button
-                      type="button"
-                      onClick={() => handleToggleStatus(user, isSuspended ? 'active' : 'suspended')}
-                      className={`text-xs font-semibold px-2.5 py-1 rounded-lg transition cursor-pointer ${
-                        isSuspended
-                          ? 'text-emerald-700 bg-emerald-50 hover:bg-emerald-100'
-                          : 'text-rose-600 hover:bg-rose-50'
-                      }`}
-                    >
-                      {isSuspended ? 'Reactivate' : 'Suspend'}
-                    </button>
+                    {isPending && canManageStatus ? (
+                      <button
+                        type="button"
+                        onClick={() => handleToggleStatus(user, 'active')}
+                        className="flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 transition cursor-pointer"
+                      >
+                        <Check className="w-3.5 h-3.5" />
+                        <span>Approve &amp; Activate</span>
+                      </button>
+                    ) : (
+                      <>
+                        {canResetPassword && (
+                          <button
+                            type="button"
+                            onClick={() => setResetModalUser(user)}
+                            className="text-xs text-slate-600 hover:text-slate-900 font-semibold inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <Key className="w-3.5 h-3.5 text-slate-400" />
+                            <span>Reset Pass</span>
+                          </button>
+                        )}
+
+                        {canManageStatus && (
+                          <button
+                            type="button"
+                            onClick={() => handleToggleStatus(user, isSuspended ? 'active' : 'suspended')}
+                            className={`text-xs font-semibold px-2.5 py-1 rounded-lg transition cursor-pointer ${
+                              isSuspended
+                                ? 'text-emerald-700 bg-emerald-50 hover:bg-emerald-100'
+                                : 'text-rose-600 hover:bg-rose-50'
+                            }`}
+                          >
+                            {isSuspended ? 'Reactivate' : 'Suspend'}
+                          </button>
+                        )}
+                      </>
+                    )}
                   </>
                 )}
               </div>
@@ -748,8 +795,8 @@ export const UsersManager: React.FC<UsersManagerProps> = ({
                   <UserPlus className="w-5 h-5" />
                 </div>
                 <div>
-                  <h3 className="text-sm font-bold text-slate-900">Register Civil Servant Account</h3>
-                  <p className="text-xs text-slate-500">Create credentials, assign directory clearance, and configure governance privileges</p>
+                  <h3 className="text-sm font-bold text-slate-900">Step 1: Create Civil Servant User Account</h3>
+                  <p className="text-xs text-slate-500">Create the user account first, then assign roles &amp; departments on the Roles &amp; Permissions page</p>
                 </div>
               </div>
               <button
@@ -764,9 +811,47 @@ export const UsersManager: React.FC<UsersManagerProps> = ({
             {/* Scrollable Form Body */}
             <form onSubmit={handleCreateUser} className="flex-1 overflow-y-auto p-6 space-y-6">
               {formSuccess && (
-                <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs flex gap-2.5 items-center">
-                  <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                  <span className="font-medium">{formSuccess}</span>
+                <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs space-y-2.5">
+                  <div className="flex gap-2.5 items-center">
+                    <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                    <span className="font-semibold">{formSuccess}</span>
+                  </div>
+                  <div className="flex items-center gap-2 flex-wrap pl-6">
+                    {recentlyCreatedUserId && canAssignRoles && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const targetUser = staffList.find((u) => u.id === recentlyCreatedUserId) || {
+                            id: recentlyCreatedUserId,
+                            user_id: recentlyCreatedUserId,
+                            full_name: `${firstName} ${lastName}`.trim() || email,
+                            username: email.split('@')[0],
+                            email,
+                            role: 'Officer' as UserRole,
+                            position_title: 'Unassigned Staff',
+                          };
+                          setIsModalOpen(false);
+                          openAssignModal(targetUser);
+                        }}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-purple-600 hover:bg-purple-700 text-white font-bold text-[11px] transition cursor-pointer"
+                      >
+                        <Shield className="w-3.5 h-3.5" />
+                        <span>Assign Role &amp; Department Now</span>
+                      </button>
+                    )}
+                    {onNavigateToRolesAssignments && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsModalOpen(false);
+                          onNavigateToRolesAssignments(recentlyCreatedUserId ?? undefined);
+                        }}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-emerald-300 text-emerald-800 hover:bg-emerald-100 font-bold text-[11px] transition cursor-pointer"
+                      >
+                        <span>Open Roles &amp; Permissions Page</span>
+                      </button>
+                    )}
+                  </div>
                 </div>
               )}
               {formError && (
@@ -868,56 +953,11 @@ export const UsersManager: React.FC<UsersManagerProps> = ({
                 </div>
               </div>
 
-              {/* SECTION 2: ORGANIZATIONAL DIRECTORATE & ROLE ASSIGNMENT */}
+              {/* SECTION 2: SECURITY & ONBOARDING CREDENTIALS */}
               <div className="space-y-3.5">
                 <div className="flex items-center gap-2 pb-1.5 border-b border-slate-100">
                   <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">
-                    Section 2: Directorate &amp; Role Assignment
-                  </span>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">Primary Directorate *</label>
-                    <select
-                      value={selectedDirectoryId}
-                      onChange={(e) => setSelectedDirectoryId(Number(e.target.value))}
-                      className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs focus:ring-2 focus:ring-purple-500 focus:outline-none font-semibold text-slate-800"
-                    >
-                      {availableDirectories.map((dir) => {
-                        const dirId = Number(dir.id || dir.directory_id);
-                        const displayCode = dir.code || dir.directory_code || 'DIR';
-                        const displayName = dir.name || dir.directory_name || dir.short_name || `Directorate #${dirId}`;
-                        return (
-                          <option key={dirId} value={dirId}>
-                            [{displayCode}] {displayName}
-                          </option>
-                        );
-                      })}
-                    </select>
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">Official Role Tier *</label>
-                    <select
-                      value={selectedRole}
-                      onChange={(e) => handleRoleChange(e.target.value as UserRole)}
-                      className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs focus:ring-2 focus:ring-purple-500 focus:outline-none font-semibold text-slate-800"
-                    >
-                      <option value="Officer">Officer (Civil Servant Desk)</option>
-                      <option value="Directory Lead">Directory Lead (Director)</option>
-                      <option value="Department Head">Department Head (Executive)</option>
-                      <option value="System Admin">System Admin (IT Administrator)</option>
-                    </select>
-                  </div>
-                </div>
-              </div>
-
-              {/* SECTION 3: SECURITY & ONBOARDING CREDENTIALS */}
-              <div className="space-y-3.5">
-                <div className="flex items-center gap-2 pb-1.5 border-b border-slate-100">
-                  <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">
-                    Section 3: Security &amp; Credentials
+                    Section 2: Security &amp; Credentials
                   </span>
                 </div>
 
@@ -977,10 +1017,171 @@ export const UsersManager: React.FC<UsersManagerProps> = ({
                   className="px-5 py-2 rounded-xl text-xs font-bold text-white bg-purple-600 hover:bg-purple-700 shadow-sm disabled:opacity-60 transition cursor-pointer flex items-center gap-2"
                 >
                   <UserPlus className="w-4 h-4" />
-                  <span>{isCreating ? 'Provisioning Account...' : 'Register Officer & Provision Access'}</span>
+                  <span>{isCreating ? 'Creating User...' : 'Create User Account'}</span>
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Step 2: Assign Role & Department Modal */}
+      {assignModalUser && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-sm animate-fade-in">
+          <div className="bg-white border border-slate-200 rounded-2xl shadow-2xl w-full max-w-lg overflow-hidden">
+            <div className="p-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/90">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900">
+                  Assign Role &amp; Department
+                </h3>
+                <p className="text-xs text-slate-500">
+                  {assignModalUser.full_name} ({assignModalUser.email})
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setAssignModalUser(null)}
+                className="text-slate-400 hover:text-slate-700 p-1 rounded-lg hover:bg-slate-100"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-5">
+              {assignFeedback && (
+                <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs flex items-center gap-2">
+                  <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                  <span>{assignFeedback}</span>
+                </div>
+              )}
+              {assignError && (
+                <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs flex items-center gap-2">
+                  <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+                  <span>{assignError}</span>
+                </div>
+              )}
+
+              {/* Current Active Assignments */}
+              <div className="space-y-2">
+                <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                  Current Active Assignments
+                </div>
+                {assignmentsList.filter((a) => Number(a.user_id) === assignModalUser.id && a.is_active).length === 0 ? (
+                  <p className="text-xs text-slate-500 italic bg-slate-50 p-3 rounded-xl border border-dashed border-slate-200">
+                    No active role &amp; department assignments yet.
+                  </p>
+                ) : (
+                  <div className="space-y-1.5">
+                    {assignmentsList
+                      .filter((a) => Number(a.user_id) === assignModalUser.id && a.is_active)
+                      .map((a) => {
+                        const rName =
+                          rolesList.find((r) => Number(r.role_id) === Number(a.role_id))?.role_name ||
+                          `Role #${a.role_id}`;
+                        const dObj = availableDirectories.find(
+                          (d) => Number(d.id || d.directory_id) === Number(a.directory_id)
+                        );
+                        return (
+                          <div
+                            key={a.assignment_id}
+                            className="flex items-center justify-between px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs"
+                          >
+                            <div>
+                              <span className="font-bold text-slate-900">{rName}</span>
+                              <span className="text-slate-400 mx-1.5">·</span>
+                              <span className="text-slate-700">
+                                {dObj?.name || dObj?.directory_name || `Dept #${a.directory_id}`}
+                              </span>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => handleDeactivateAssignment(a.assignment_id)}
+                              className="text-[11px] font-semibold text-rose-600 hover:text-rose-800 cursor-pointer"
+                            >
+                              Remove
+                            </button>
+                          </div>
+                        );
+                      })}
+                  </div>
+                )}
+              </div>
+
+              {/* Add Assignment Form */}
+              <form onSubmit={handleAssignRoleSubmit} className="space-y-3 pt-3 border-t border-slate-100">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">Role *</label>
+                    <select
+                      value={assignRoleId}
+                      onChange={(e) => setAssignRoleId(Number(e.target.value))}
+                      className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs focus:ring-2 focus:ring-purple-500 focus:outline-none font-semibold text-slate-800"
+                      required
+                    >
+                      <option value="">Select Role...</option>
+                      {rolesList.map((r) => (
+                        <option key={r.role_id} value={r.role_id}>
+                          {r.role_name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">Department / Directorate *</label>
+                    <select
+                      value={assignDirId}
+                      onChange={(e) => setAssignDirId(Number(e.target.value))}
+                      className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs focus:ring-2 focus:ring-purple-500 focus:outline-none font-semibold text-slate-800"
+                      required
+                    >
+                      <option value="">Select Department...</option>
+                      {availableDirectories.map((d) => {
+                        const dId = Number(d.id || d.directory_id);
+                        return (
+                          <option key={dId} value={dId}>
+                            [{d.code || d.directory_code || 'DIR'}] {d.name || d.directory_name}
+                          </option>
+                        );
+                      })}
+                    </select>
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between pt-2">
+                  {onNavigateToRolesAssignments ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const uid = assignModalUser.id;
+                        setAssignModalUser(null);
+                        onNavigateToRolesAssignments(uid);
+                      }}
+                      className="text-xs font-semibold text-purple-700 hover:text-purple-900 cursor-pointer"
+                    >
+                      Open Full Roles &amp; Permissions Page →
+                    </button>
+                  ) : (
+                    <span />
+                  )}
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setAssignModalUser(null)}
+                      className="px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:bg-slate-100"
+                    >
+                      Close
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={isAssigningRole || !assignRoleId || !assignDirId}
+                      className="px-4 py-1.5 rounded-lg text-xs font-bold text-white bg-purple-600 hover:bg-purple-700 disabled:opacity-50 cursor-pointer"
+                    >
+                      {isAssigningRole ? 'Assigning...' : 'Assign Role & Dept'}
+                    </button>
+                  </div>
+                </div>
+              </form>
+            </div>
           </div>
         </div>
       )}

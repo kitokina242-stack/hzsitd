@@ -1,14 +1,9 @@
 'use client';
 
-import { useEffect, useMemo, useRef } from 'react';
-import { X, FileCheck, Printer, AlertTriangle } from 'lucide-react';
-import { useLtrGetTemplateHtmlQuery } from '../services/letters.api';
-import {
-  DEFAULT_TEMPLATE,
-  renderTemplate,
-  resolveTemplateUrl,
-  type TemplateData,
-} from '../utils/letterTemplate';
+import { useEffect, useRef, useState } from 'react';
+import { X, FileCheck, Printer } from 'lucide-react';
+import type { TemplateData } from '../utils/letterTemplate';
+import { LetterTemplateFrame } from './LetterTemplateFrame';
 
 interface Props {
   open: boolean;
@@ -29,12 +24,9 @@ export default function LetterPreviewModal({
   templateName,
   data,
 }: Props) {
-  const url = templateKey ? resolveTemplateUrl(templateKey) : null;
-  const { data: templateHtml, isFetching, isError } = useLtrGetTemplateHtmlQuery(url ?? '', {
-    skip: !open || !url,
-  });
   const closeRef = useRef<HTMLButtonElement>(null);
   const frameRef = useRef<HTMLIFrameElement>(null);
+  const [isWaiting, setIsWaiting] = useState(false);
 
   useEffect(() => {
     if (!open) return;
@@ -46,12 +38,7 @@ export default function LetterPreviewModal({
     };
   }, [open, onClose]);
 
-  const source = url && templateHtml && !isError ? templateHtml : DEFAULT_TEMPLATE;
-  const srcDoc = useMemo(() => renderTemplate(source, data), [source, data]);
-
   if (!open) return null;
-
-  const isWaiting = !!url && isFetching && !templateHtml;
 
   const handlePrint = () => {
     const win = frameRef.current?.contentWindow;
@@ -112,33 +99,15 @@ export default function LetterPreviewModal({
           </div>
         </div>
 
-        {url && isError && (
-          <div
-            role="alert"
-            className="flex items-center gap-2 bg-amber-50 border-b border-amber-200 px-6 py-2.5 text-xs text-amber-800"
-          >
-            <AlertTriangle className="w-4 h-4 shrink-0 text-amber-600" />
-            <span>
-              Could not download the template HTML file from storage, so the standard fallback layout is displayed. Your selected template ID will still be attached on submission.
-            </span>
-          </div>
-        )}
-
         <div className="min-h-0 flex-1 bg-slate-200/80">
-          {isWaiting ? (
-            <div role="status" className="flex h-full items-center justify-center gap-2 text-xs font-medium text-slate-600">
-              <div className="w-4 h-4 border-2 border-emerald-600 border-t-transparent rounded-full animate-spin" />
-              <span>Loading template from backend storage…</span>
-            </div>
-          ) : (
-            <iframe
-              ref={frameRef}
-              title="Letter preview"
-              sandbox="allow-same-origin allow-modals"
-              srcDoc={srcDoc}
-              className="h-full w-full border-0"
-            />
-          )}
+          <LetterTemplateFrame
+            templateKey={templateKey}
+            data={data}
+            title="Letter preview"
+            frameRef={frameRef}
+            onWaitingChange={setIsWaiting}
+            fallbackNotice="Could not download the template HTML file from storage, so the standard fallback layout is displayed. Your selected template ID will still be attached on submission."
+          />
         </div>
 
         <div className="border-t border-slate-200 bg-slate-50 px-6 py-2.5 text-[11px] text-slate-500 flex items-center justify-between">

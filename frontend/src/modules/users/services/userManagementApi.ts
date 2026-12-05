@@ -19,6 +19,16 @@ export interface Role {
   description?: string;
 }
 
+export interface RoleAssignmentRecord {
+  assignment_id: number;
+  user_id: number;
+  role_id: number;
+  directory_id: number;
+  assigned_by?: number;
+  assigned_at?: string;
+  is_active: boolean;
+}
+
 export const userManagementApi = apiSlice.injectEndpoints({
   overrideExisting: true,
   endpoints: (builder) => ({
@@ -95,23 +105,75 @@ export const userManagementApi = apiSlice.injectEndpoints({
 
     getRolesList: builder.query<{ success: boolean; data: Role[] }, void>({
       query: () => '/roles',
+      providesTags: ['Roles'],
     }),
 
     getRoleAssignments: builder.query<
       {
         success: boolean;
-        data: Array<{
-          assignment_id: number;
-          user_id: number;
-          role_id: number;
-          directory_id: number;
-          is_active: boolean;
-        }>;
+        data: RoleAssignmentRecord[];
       },
-      void
+      { user_id?: number; role_id?: number; directory_id?: number; is_active?: boolean } | void
     >({
-      query: () => '/role-assignments?limit=100',
+      query: (params) => {
+        const q = new URLSearchParams({ limit: '200' });
+        if (params?.user_id) q.set('user_id', String(params.user_id));
+        if (params?.role_id) q.set('role_id', String(params.role_id));
+        if (params?.directory_id) q.set('directory_id', String(params.directory_id));
+        if (params?.is_active !== undefined) q.set('is_active', String(params.is_active));
+        return `/role-assignments?${q.toString()}`;
+      },
       providesTags: ['Users', 'Roles'],
+    }),
+
+    getUserRoleAssignments: builder.query<{ success: boolean; data: RoleAssignmentRecord[] }, number>({
+      query: (userId) => `/users/${userId}/role-assignments`,
+      providesTags: (_res, _err, userId) => ['Users', 'Roles', { type: 'Users', id: `ra-${userId}` }],
+    }),
+
+    createRoleAssignment: builder.mutation<
+      { success: boolean; data: RoleAssignmentRecord },
+      { user_id: number; role_id: number; directory_id: number; is_active?: boolean }
+    >({
+      query: (body) => ({
+        url: '/role-assignments',
+        method: 'POST',
+        body: {
+          user_id: Number(body.user_id),
+          role_id: Number(body.role_id),
+          directory_id: Number(body.directory_id),
+          is_active: body.is_active ?? true,
+        },
+      }),
+      invalidatesTags: (_res, _err, { user_id }) => [
+        'Users',
+        'Roles',
+        'Me',
+        { type: 'Users', id: `ra-${user_id}` },
+      ],
+    }),
+
+    updateRoleAssignment: builder.mutation<
+      { success: boolean; data: RoleAssignmentRecord },
+      { assignment_id: number; role_id?: number; directory_id?: number; is_active?: boolean }
+    >({
+      query: ({ assignment_id, ...body }) => ({
+        url: `/role-assignments/${assignment_id}`,
+        method: 'PATCH',
+        body,
+      }),
+      invalidatesTags: ['Users', 'Roles', 'Me'],
+    }),
+
+    deactivateRoleAssignment: builder.mutation<
+      { success: boolean; message?: string; data?: RoleAssignmentRecord },
+      number
+    >({
+      query: (assignment_id) => ({
+        url: `/role-assignments/${assignment_id}/deactivate`,
+        method: 'POST',
+      }),
+      invalidatesTags: ['Users', 'Roles', 'Me'],
     }),
   }),
 });
@@ -124,4 +186,8 @@ export const {
   useResetUserPasswordByAdminMutation,
   useGetRolesListQuery,
   useGetRoleAssignmentsQuery,
+  useGetUserRoleAssignmentsQuery,
+  useCreateRoleAssignmentMutation,
+  useUpdateRoleAssignmentMutation,
+  useDeactivateRoleAssignmentMutation,
 } = userManagementApi;

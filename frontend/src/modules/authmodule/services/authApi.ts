@@ -109,9 +109,9 @@ export const authApi = apiSlice.injectEndpoints({
           })
         );
 
-        if (!body.data.user) {
-          const meRes = await baseQuery({ url: '/auth/me' });
-          if (meRes.error) {
+        const meRes = await baseQuery({ url: '/auth/me' });
+        if (meRes.error) {
+          if (!body.data.user) {
             api.dispatch(logout());
             return {
               error: {
@@ -121,15 +121,17 @@ export const authApi = apiSlice.injectEndpoints({
               } as any,
             };
           }
-
+        } else {
           const me = (meRes.data as MeResponse).data;
-          api.dispatch(
-            setCredentials({
-              accessToken: access_token,
-              refreshToken: refresh_token,
-              user: meToLoginUser(me),
-            })
-          );
+          if (!body.data.user) {
+            api.dispatch(
+              setCredentials({
+                accessToken: access_token,
+                refreshToken: refresh_token,
+                user: meToLoginUser(me),
+              })
+            );
+          }
           api.dispatch(
             setUser({
               phone: me.user.phone,

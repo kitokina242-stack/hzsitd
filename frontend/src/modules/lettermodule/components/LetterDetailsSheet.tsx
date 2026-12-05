@@ -7,6 +7,8 @@ import { useAppSelector } from '@/store';
 import { Letter } from '@/types/letter';
 import { StatusPill } from './StatusPill';
 import { PriorityBadge } from './PriorityBadge';
+import { LetterTemplateFrame } from './LetterTemplateFrame';
+import { useResolvedLetterTemplate } from '../hooks/useResolvedLetterTemplate';
 import {
   X,
   Printer,
@@ -22,6 +24,7 @@ import {
   FileCheck,
   Share2,
   UserCheck,
+  Maximize2,
 } from 'lucide-react';
 
 interface LetterDetailsSheetProps {
@@ -42,6 +45,10 @@ export const LetterDetailsSheet: React.FC<LetterDetailsSheetProps> = ({
     skip: !letterId,
   });
   const [executeAction, { isLoading: isActionLoading }] = useExecuteLetterActionMutation();
+  const { isGenerated, templateKey, templateName, templateData } = useResolvedLetterTemplate(
+    data?.letter,
+    Boolean(letterId && data?.letter)
+  );
 
   if (!letterId) return null;
 
@@ -240,14 +247,47 @@ export const LetterDetailsSheet: React.FC<LetterDetailsSheetProps> = ({
                 </div>
               </div>
 
-              {/* Content Body */}
-              <div className="p-4 bg-white rounded-xl border border-slate-200 shadow-sm space-y-2">
-                <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                  Official Letter Content
+              {/* Content Body — Live Rendered Official Letter Template (matches Compose Preview) */}
+              <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+                <div className="px-4 py-3 border-b border-slate-100 flex items-center justify-between gap-2 bg-slate-50/70">
+                  <div>
+                    <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                      {isGenerated ? 'Official Letter Preview' : 'Official Letter Content'}
+                    </div>
+                    {isGenerated && (
+                      <div className="text-[10px] text-emerald-700 font-semibold mt-0.5">
+                        {templateName ? `Template: ${templateName}` : 'Standard Official Layout'}
+                      </div>
+                    )}
+                  </div>
+                  {letterId && onOpenFullDocument && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onOpenFullDocument(letterId, 'document');
+                        onClose();
+                      }}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-[11px] font-bold transition cursor-pointer"
+                    >
+                      <Maximize2 className="w-3 h-3" />
+                      <span>Full Preview</span>
+                    </button>
+                  )}
                 </div>
-                <div className="text-sm leading-relaxed text-slate-800 whitespace-pre-wrap max-h-60 overflow-y-auto">
-                  {letter.body}
-                </div>
+
+                {isGenerated ? (
+                  <div className="h-[460px] w-full bg-slate-200/80">
+                    <LetterTemplateFrame
+                      templateKey={templateKey}
+                      data={templateData}
+                      title="Letter Template Preview"
+                    />
+                  </div>
+                ) : (
+                  <div className="p-4 text-sm leading-relaxed text-slate-800 whitespace-pre-wrap max-h-60 overflow-y-auto">
+                    {letter.body || 'Uploaded / scanned correspondence — inspect attached files below.'}
+                  </div>
+                )}
               </div>
 
               {/* Attachments & Supporting Evidence Section */}
