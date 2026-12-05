@@ -31,6 +31,24 @@ export const textToHtml = (t: string) => {
     .join('');
 };
 
+const LIGHT_PAPER_HEAD_INJECT = `<meta name="color-scheme" content="light only" />
+<meta name="darkreader-lock" />
+<style id="hzsitd-light-paper">
+  :root, html { color-scheme: light only !important; background-color: #e5e7eb !important; color: #111111 !important; }
+  body { color-scheme: light only !important; background-color: #e5e7eb !important; color: #111111 !important; }
+  .page, .letter, .sheet, .document, main { background-color: #ffffff !important; color: #111111 !important; }
+</style>`;
+
+function ensureLightPaperStyles(html: string): string {
+  if (/<head\b[^>]*>/i.test(html)) {
+    return html.replace(/<head\b([^>]*)>/i, `<head$1>\n${LIGHT_PAPER_HEAD_INJECT}`);
+  }
+  if (/<html\b[^>]*>/i.test(html)) {
+    return html.replace(/<html\b([^>]*)>/i, `<html$1><head>${LIGHT_PAPER_HEAD_INJECT}</head>`);
+  }
+  return `<!DOCTYPE html><html lang="am"><head><meta charset="utf-8" />${LIGHT_PAPER_HEAD_INJECT}</head><body><div class="page">${html}</div></body></html>`;
+}
+
 /**
  * One pass over the HTML template, supporting:
  *   {{name}}             -> escaped string
@@ -51,7 +69,8 @@ export function renderTemplate(html: string, data: TemplateData): string {
       rawKey !== undefined ? (data[rawKey] ?? '') : escapeHtml(data[escapedKey as string] ?? '')
   );
 
-  return merged.replace(/<img\b[^>]*\bsrc=(["'])\1[^>]*>/gi, '');
+  const cleaned = merged.replace(/<img\b[^>]*\bsrc=(["'])\1[^>]*>/gi, '');
+  return ensureLightPaperStyles(cleaned);
 }
 
 /** Today as YYYY-MM-DD in local time zone. */

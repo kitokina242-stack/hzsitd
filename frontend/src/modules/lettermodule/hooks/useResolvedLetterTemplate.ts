@@ -26,9 +26,18 @@ export const resolveLetterAssetUrl = (pathOrUrl?: string | null): string => {
 };
 
 export function useResolvedLetterTemplate(letter: Letter | undefined | null, enabled = true) {
-  const { data: stampsResp } = useGetStampsQuery(undefined, { skip: !enabled });
-  const { data: signaturesResp } = useGetSignaturesQuery(undefined, { skip: !enabled });
-  const { data: templatesResp } = useGetTemplatesQuery(undefined, { skip: !enabled });
+  const {
+    data: stampsResp,
+    isLoading: isStampsListLoading,
+  } = useGetStampsQuery(undefined, { skip: !enabled });
+  const {
+    data: signaturesResp,
+    isLoading: isSigsListLoading,
+  } = useGetSignaturesQuery(undefined, { skip: !enabled });
+  const {
+    data: templatesResp,
+    isLoading: isTemplatesListLoading,
+  } = useGetTemplatesQuery(undefined, { skip: !enabled });
 
   const templatesList = templatesResp?.data || [];
   const stampsList = stampsResp?.data || [];
@@ -47,36 +56,43 @@ export function useResolvedLetterTemplate(letter: Letter | undefined | null, ena
     [signaturesList, letter?.signature_id]
   );
 
-  // Fallback single-asset fetches when nested object is absent and list query lacks the item (e.g., sender's signature in recipient's inbox)
+  // Only invoke single-asset fallback AFTER the cached list query finishes and doesn't contain the asset
   const needsTemplateById =
     enabled &&
     Boolean(letter?.template_id) &&
     !letter?.template?.template_storage_key &&
+    !isTemplatesListLoading &&
     !matchedTemplateFromList?.template_storage_key;
   const needsStampById =
     enabled &&
     Boolean(letter?.stamp_id) &&
     !letter?.stamp?.stamp_image_url &&
+    !isStampsListLoading &&
     !matchedStampFromList?.stamp_image_url;
   const needsSignatureById =
     enabled &&
     Boolean(letter?.signature_id) &&
     !letter?.signature?.signature_image_url &&
+    !isSigsListLoading &&
     !matchedSignatureFromList?.signature_image_url;
 
-  const { data: singleTemplateResp } = useGetTemplateByIdQuery(Number(letter?.template_id ?? 0), {
-    skip: !needsTemplateById,
-  });
-  const { data: singleStampResp } = useGetStampByIdQuery(Number(letter?.stamp_id ?? 0), {
-    skip: !needsStampById,
-  });
-  const { data: singleSignatureResp } = useGetSignatureByIdQuery(Number(letter?.signature_id ?? 0), {
-    skip: !needsSignatureById,
-  });
+  const { data: singleTemplateResp, isFetching: isFetchingTemplateById } = useGetTemplateByIdQuery(
+    Number(letter?.template_id ?? 0),
+    { skip: !needsTemplateById }
+  );
+  const { data: singleStampResp, isFetching: isFetchingStampById } = useGetStampByIdQuery(
+    Number(letter?.stamp_id ?? 0),
+    { skip: !needsStampById }
+  );
+  const { data: singleSignatureResp, isFetching: isFetchingSignatureById } =
+    useGetSignatureByIdQuery(Number(letter?.signature_id ?? 0), {
+      skip: !needsSignatureById,
+    });
 
   const resolvedTemplate = letter?.template ?? matchedTemplateFromList ?? singleTemplateResp?.data;
   const resolvedStamp = letter?.stamp ?? matchedStampFromList ?? singleStampResp?.data;
-  const resolvedSignature = letter?.signature ?? matchedSignatureFromList ?? singleSignatureResp?.data;
+  const resolvedSignature =
+    letter?.signature ?? matchedSignatureFromList ?? singleSignatureResp?.data;
 
   const templateKey = resolvedTemplate?.template_storage_key ?? null;
   const templateName = resolvedTemplate?.template_name ?? undefined;
@@ -89,6 +105,23 @@ export function useResolvedLetterTemplate(letter: Letter | undefined | null, ena
         ((letter.signature_id || letter.stamp_id) &&
           letter.source_type !== 'uploaded' &&
           letter.source_type !== 'scanned'))
+  );
+
+  const isResolvingAssets = Boolean(
+    enabled &&
+      letter &&
+      ((Boolean(letter.signature_id) &&
+        !letter.signature?.signature_image_url &&
+        !matchedSignatureFromList &&
+        (isSigsListLoading || isFetchingSignatureById)) ||
+        (Boolean(letter.stamp_id) &&
+          !letter.stamp?.stamp_image_url &&
+          !matchedStampFromList &&
+          (isStampsListLoading || isFetchingStampById)) ||
+        (Boolean(letter.template_id) &&
+          !letter.template?.template_storage_key &&
+          !matchedTemplateFromList &&
+          (isTemplatesListLoading || isFetchingTemplateById)))
   );
 
   const templateData = useMemo<TemplateData>(() => {
@@ -134,6 +167,7 @@ export function useResolvedLetterTemplate(letter: Letter | undefined | null, ena
 
   return {
     isGenerated,
+    isResolvingAssets,
     templateKey,
     templateName,
     templateData,

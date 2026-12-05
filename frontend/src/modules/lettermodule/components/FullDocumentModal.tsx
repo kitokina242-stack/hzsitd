@@ -40,7 +40,6 @@ import {
   ExternalLink,
   Upload,
   Plus,
-  FileCode,
 } from 'lucide-react';
 
 interface FullDocumentModalProps {
@@ -86,15 +85,12 @@ export const FullDocumentModal: React.FC<FullDocumentModalProps> = ({
   const [addComment, { isLoading: isCommentLoading }] = useAddLetterCommentMutation();
   const [attachFiles, { isLoading: isAttaching }] = useAttachFilesToLetterMutation();
   const [statusFeedback, setStatusFeedback] = useState('');
-  const [renderedSrcDoc, setRenderedSrcDoc] = useState('');
   const [isWaitingTemplate, setIsWaitingTemplate] = useState(false);
 
   const letter = letterData?.letter;
 
-  const { isGenerated, templateKey, templateName, templateData } = useResolvedLetterTemplate(
-    letter,
-    isOpen && Boolean(letter)
-  );
+  const { isGenerated, isResolvingAssets, templateKey, templateName, templateData } =
+    useResolvedLetterTemplate(letter, isOpen);
 
   // Merge uploaded/scanned letter files + supporting attachments cleanly
   const allFiles = useMemo(() => {
@@ -167,17 +163,6 @@ export const FullDocumentModal: React.FC<FullDocumentModalProps> = ({
       return;
     }
     window.print();
-  };
-
-  const handleDownloadHtml = () => {
-    if (!renderedSrcDoc) return;
-    const fileName = letter?.tracking_number || letter?.reference_no || `letter-${letterId}`;
-    const blob = new Blob([renderedSrcDoc], { type: 'text/html;charset=utf-8' });
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = `${fileName}.html`;
-    a.click();
-    URL.revokeObjectURL(a.href);
   };
 
   const handleUploadNewAttachment = async (files: FileList | null) => {
@@ -402,7 +387,7 @@ export const FullDocumentModal: React.FC<FullDocumentModalProps> = ({
                         data={templateData}
                         title="Official Letter"
                         frameRef={frameRef}
-                        onSrcDocChange={setRenderedSrcDoc}
+                        isResolvingAssets={isResolvingAssets}
                         onWaitingChange={setIsWaitingTemplate}
                       />
                     </div>
@@ -762,18 +747,6 @@ export const FullDocumentModal: React.FC<FullDocumentModalProps> = ({
               <Printer className="w-3.5 h-3.5" />
               <span>{isGenerated ? 'Download / Print PDF' : 'Print'}</span>
             </button>
-
-            {isGenerated && (
-              <button
-                type="button"
-                onClick={handleDownloadHtml}
-                disabled={isWaitingTemplate}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-semibold transition cursor-pointer disabled:opacity-50"
-              >
-                <FileCode className="w-3.5 h-3.5" />
-                <span>Download HTML</span>
-              </button>
-            )}
           </div>
 
           <div className="flex items-center gap-2.5 flex-wrap">

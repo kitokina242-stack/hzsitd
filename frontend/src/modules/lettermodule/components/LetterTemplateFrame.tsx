@@ -17,7 +17,7 @@ interface LetterTemplateFrameProps {
   frameRef?: React.RefObject<HTMLIFrameElement | null>;
   className?: string;
   fallbackNotice?: string;
-  onSrcDocChange?: (srcDoc: string) => void;
+  isResolvingAssets?: boolean;
   onWaitingChange?: (waiting: boolean) => void;
 }
 
@@ -28,7 +28,7 @@ export const LetterTemplateFrame: React.FC<LetterTemplateFrameProps> = ({
   frameRef,
   className = 'h-full w-full border-0',
   fallbackNotice = 'The template HTML file could not be downloaded, so the standard layout is shown.',
-  onSrcDocChange,
+  isResolvingAssets = false,
   onWaitingChange,
 }) => {
   const url = templateKey ? resolveTemplateUrl(templateKey) : null;
@@ -42,18 +42,14 @@ export const LetterTemplateFrame: React.FC<LetterTemplateFrameProps> = ({
 
   const source = url && templateHtml && !isError ? templateHtml : DEFAULT_TEMPLATE;
   const srcDoc = useMemo(() => renderTemplate(source, data), [source, data]);
-  const isWaiting = Boolean(url) && isFetching && !templateHtml;
-
-  useEffect(() => {
-    onSrcDocChange?.(srcDoc);
-  }, [srcDoc, onSrcDocChange]);
+  const isWaiting = isResolvingAssets || (Boolean(url) && isFetching && !templateHtml);
 
   useEffect(() => {
     onWaitingChange?.(isWaiting);
   }, [isWaiting, onWaitingChange]);
 
   return (
-    <div className="flex flex-col h-full w-full min-h-0">
+    <div className="flex flex-col h-full w-full min-h-0" style={{ colorScheme: 'light' }}>
       {url && isError && (
         <div
           role="alert"
@@ -71,7 +67,7 @@ export const LetterTemplateFrame: React.FC<LetterTemplateFrameProps> = ({
             className="flex h-full items-center justify-center gap-2 text-xs font-medium text-slate-600"
           >
             <div className="w-4 h-4 border-2 border-emerald-600 border-t-transparent rounded-full animate-spin" />
-            <span>Loading official letter template…</span>
+            <span>Loading official letter, signature &amp; stamp…</span>
           </div>
         ) : (
           <iframe
@@ -79,6 +75,7 @@ export const LetterTemplateFrame: React.FC<LetterTemplateFrameProps> = ({
             title={title}
             sandbox="allow-same-origin allow-modals"
             srcDoc={srcDoc}
+            style={{ colorScheme: 'light', backgroundColor: '#ffffff' }}
             className={className}
           />
         )}

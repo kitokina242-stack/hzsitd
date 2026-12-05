@@ -45,10 +45,8 @@ export const LetterDetailsSheet: React.FC<LetterDetailsSheetProps> = ({
     skip: !letterId,
   });
   const [executeAction, { isLoading: isActionLoading }] = useExecuteLetterActionMutation();
-  const { isGenerated, templateKey, templateName, templateData } = useResolvedLetterTemplate(
-    data?.letter,
-    Boolean(letterId && data?.letter)
-  );
+  const { isGenerated, isResolvingAssets, templateKey, templateName, templateData } =
+    useResolvedLetterTemplate(data?.letter, Boolean(letterId));
 
   if (!letterId) return null;
 
@@ -281,6 +279,7 @@ export const LetterDetailsSheet: React.FC<LetterDetailsSheetProps> = ({
                       templateKey={templateKey}
                       data={templateData}
                       title="Letter Template Preview"
+                      isResolvingAssets={isResolvingAssets}
                     />
                   </div>
                 ) : (

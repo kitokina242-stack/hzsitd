@@ -18,6 +18,11 @@ import {
   useGetRoleAssignmentsQuery,
   useGetRolesListQuery,
 } from '@/modules/users/services/userManagementApi';
+import {
+  useGetSignaturesQuery,
+  useGetStampsQuery,
+  useGetTemplatesQuery,
+} from '../services/securityAssetsApi';
 import { useGetAuditLogsQuery } from '@/modules/audit/services/auditApi';
 import { User, UserRole } from '@/types/auth';
 import { mergeDirectories } from '@/modules/directories/constants/directories';
@@ -208,35 +213,49 @@ export const LetterDashboardLayout: React.FC = () => {
     'stamp.update',
   ]);
   const canCreateStamp = hasPermission(currentUser, activeRole, 'stamp.create');
-  const canViewTemplates = hasAnyPermission(currentUser, activeRole, [
-    'template.read',
-    'template.create',
-    'template.update',
-  ]);
+  const canViewTemplates =
+    activeRole === 'System Admin' ||
+    hasAnyPermission(currentUser, activeRole, [
+      'template.create',
+      'template.update',
+      'template.delete',
+    ]);
   const canAccessUsers = hasAnyPermission(currentUser, activeRole, [
     'user.read',
     'user.create',
     'user.update',
   ]);
-  const canAccessRoles = hasAnyPermission(currentUser, activeRole, [
-    'role.read',
-    'role.create',
-    'role.update',
-    'permission.read',
-    'role_assignment.read',
-    'role_assignment.create',
-  ]);
-  const canAccessDirectories = hasAnyPermission(currentUser, activeRole, [
-    'directory.read',
-    'directory.create',
-    'directory.update',
-  ]);
+  const canAccessRoles =
+    activeRole === 'System Admin' ||
+    hasAnyPermission(currentUser, activeRole, [
+      'role.create',
+      'role.update',
+      'role.delete',
+      'permission.create',
+      'permission.update',
+      'permission.delete',
+      'role_assignment.create',
+      'role_assignment.update',
+    ]);
+  const canAccessDirectories =
+    activeRole === 'System Admin' ||
+    hasAnyPermission(currentUser, activeRole, [
+      'directory.create',
+      'directory.update',
+    ]);
   const canAccessAudit = hasPermission(currentUser, activeRole, 'audit.read');
-  const canAccessSettings = hasAnyPermission(currentUser, activeRole, [
-    'announcement.read',
-    'faq.read',
-    'inquiry.read',
-  ]);
+  const canAccessSettings =
+    activeRole === 'System Admin' ||
+    hasAnyPermission(currentUser, activeRole, [
+      'announcement.create',
+      'announcement.update',
+      'announcement.publish',
+      'announcement.delete',
+      'faq.create',
+      'faq.update',
+      'faq.delete',
+      'inquiry.update',
+    ]);
   const canUseChat = hasAnyPermission(currentUser, activeRole, [
     'chat.read',
     'chat.send',
@@ -308,6 +327,10 @@ export const LetterDashboardLayout: React.FC = () => {
     { limit: 1 },
     { skip: shouldSkipQueries || !canAccessAudit }
   );
+  // Pre-warm templates, stamps & signatures cache so letter preview opens instantly
+  useGetTemplatesQuery(undefined, { skip: shouldSkipQueries });
+  useGetStampsQuery(undefined, { skip: shouldSkipQueries });
+  useGetSignaturesQuery(undefined, { skip: shouldSkipQueries });
   const [executeAction] = useExecuteLetterActionMutation();
 
   const [dirsUpdateTick, setDirsUpdateTick] = useState(0);
