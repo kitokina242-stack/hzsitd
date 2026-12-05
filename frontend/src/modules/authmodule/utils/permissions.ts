@@ -10,6 +10,8 @@ const FALLBACK_ROLE_PERMISSIONS: Record<UserRole, string[]> = {
     'letter.read',
     'letter.create',
     'letter.update',
+    'letter.delete',
+    'letter.sign',
     'letter.archive',
     'letter.close',
     'letter.receive',

@@ -290,14 +290,45 @@ export function getApiError(err: unknown): ApiErrorInfo {
       };
     }
     const body = (e as { data?: unknown }).data as
-      | { error?: { code?: string; message?: string; details?: { field: string; message: string }[] } }
+      | {
+          error?: {
+            code?: string;
+            message?: string;
+            details?: { field?: string; message?: string }[] | Record<string, unknown>;
+          };
+        }
       | undefined;
     if (body?.error) {
+      const rawDetails = body.error.details;
+      const detailsList = Array.isArray(rawDetails) ? rawDetails : [];
+      const baseMsg = body.error.message ?? FALLBACK.message;
+      let combinedMsg = baseMsg;
+
+      if (detailsList.length > 0) {
+        const formatted = detailsList
+          .map((d) => (d.field ? `${d.field}: ${d.message ?? ''}` : d.message ?? ''))
+          .filter(Boolean)
+          .join(' · ');
+        if (formatted) {
+          combinedMsg = baseMsg.toLowerCase().includes('validation failed')
+            ? formatted
+            : `${baseMsg} (${formatted})`;
+        }
+      } else if (rawDetails && typeof rawDetails === 'object') {
+        const extra = Object.entries(rawDetails)
+          .map(([k, v]) => `${k}: ${Array.isArray(v) ? v.join(', ') : String(v)}`)
+          .join(' · ');
+        if (extra) combinedMsg = `${baseMsg} (${extra})`;
+      }
+
       return {
         status: e.status,
         code: body.error.code ?? 'UNKNOWN',
-        message: body.error.message ?? FALLBACK.message,
-        details: body.error.details ?? [],
+        message: combinedMsg,
+        details: detailsList.map((d) => ({
+          field: d.field ?? '',
+          message: d.message ?? '',
+        })),
       };
     }
     return { ...FALLBACK, status: e.status };

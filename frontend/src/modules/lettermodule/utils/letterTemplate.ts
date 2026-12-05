@@ -34,10 +34,39 @@ export const textToHtml = (t: string) => {
 const LIGHT_PAPER_HEAD_INJECT = `<meta name="color-scheme" content="light only" />
 <meta name="darkreader-lock" />
 <style id="hzsitd-light-paper">
-  :root, html { color-scheme: light only !important; background-color: #e5e7eb !important; color: #111111 !important; }
-  body { color-scheme: light only !important; background-color: #e5e7eb !important; color: #111111 !important; }
-  .page, .letter, .sheet, .document, main { background-color: #ffffff !important; color: #111111 !important; }
+  :root, html { color-scheme: light only !important; background-color: #e5e7eb !important; color: #111111 !important; filter: none !important; mix-blend-mode: normal !important; }
+  body { color-scheme: light only !important; background-color: #e5e7eb !important; color: #111111 !important; filter: none !important; mix-blend-mode: normal !important; }
+  .page, .letter, .sheet, .document, main { background-color: #ffffff !important; color: #111111 !important; filter: none !important; mix-blend-mode: normal !important; }
+  .hzsitd-letterhead { text-align: center; border-bottom: 2px solid #065f46; padding-bottom: 10px; margin-bottom: 16px; }
+  .hzsitd-letterhead-am { font-size: 13pt; font-weight: 700; color: #064e3b; line-height: 1.4; }
+  .hzsitd-letterhead-en { font-size: 9.5pt; font-weight: 600; color: #374151; letter-spacing: 0.02em; margin-top: 2px; }
+  .hzsitd-letterhead-dir { font-size: 9.5pt; font-weight: 600; color: #047857; margin-top: 4px; }
 </style>`;
+
+function buildLetterheadHtml(owningDirectoryName?: string): string {
+  const dir = (owningDirectoryName ?? '').trim();
+  const dirHtml = dir
+    ? `<div class="hzsitd-letterhead-dir">${escapeHtml(dir)}</div>`
+    : '';
+  return `<div class="hzsitd-letterhead"><div class="hzsitd-letterhead-am">በማዕከላዊ ኢትዮጵያ ክልል መንግስት • የሀዲያ ዞን ሳይንስና ኢንፎርሜሽን ቴክኖሎጂ መምሪያ</div><div class="hzsitd-letterhead-en">Central Ethiopia Regional State • Hadiya Zone Science &amp; Information Technology Department</div>${dirHtml}</div>`;
+}
+
+function injectLetterheadIfMissing(html: string, data: TemplateData): string {
+  if (/(hzsitd-letterhead|Hadiya Zone|ሀዲያ ዞን)/i.test(html)) {
+    return html;
+  }
+  const letterhead = buildLetterheadHtml(data.owning_directory_name);
+  if (/<div\b[^>]*class=(["'])[^"']*\b(page|letter|sheet|document)\b[^"']*\1[^>]*>/i.test(html)) {
+    return html.replace(
+      /(<div\b[^>]*class=(["'])[^"']*\b(?:page|letter|sheet|document)\b[^"']*\2[^>]*>)/i,
+      `$1\n${letterhead}`
+    );
+  }
+  if (/<body\b[^>]*>/i.test(html)) {
+    return html.replace(/(<body\b[^>]*>)/i, `$1\n${letterhead}`);
+  }
+  return `${letterhead}\n${html}`;
+}
 
 function ensureLightPaperStyles(html: string): string {
   if (/<head\b[^>]*>/i.test(html)) {
@@ -70,7 +99,8 @@ export function renderTemplate(html: string, data: TemplateData): string {
   );
 
   const cleaned = merged.replace(/<img\b[^>]*\bsrc=(["'])\1[^>]*>/gi, '');
-  return ensureLightPaperStyles(cleaned);
+  const withHeader = injectLetterheadIfMissing(cleaned, data);
+  return ensureLightPaperStyles(withHeader);
 }
 
 /** Today as YYYY-MM-DD in local time zone. */
@@ -110,6 +140,11 @@ export const DEFAULT_TEMPLATE = `<!DOCTYPE html>
   @media print { body { background: #fff; } .page { margin: 0; } }
 </style></head>
 <body><div class="page">
+  <div class="hzsitd-letterhead">
+    <div class="hzsitd-letterhead-am">በማዕከላዊ ኢትዮጵያ ክልል መንግስት • የሀዲያ ዞን ሳይንስና ኢንፎርሜሽን ቴክኖሎጂ መምሪያ</div>
+    <div class="hzsitd-letterhead-en">Central Ethiopia Regional State • Hadiya Zone Science &amp; Information Technology Department</div>
+    {{#owning_directory_name}}<div class="hzsitd-letterhead-dir">{{owning_directory_name}}</div>{{/owning_directory_name}}
+  </div>
   <div class="meta"><div><b>ቁጥር፦</b> {{tracking_number}}</div><div><b>ቀን፦</b> {{letter_date_et}}</div></div>
   <p class="line"><b>ለ፦</b> {{received_by_name}} ({{received_directory_name}})</p>
   {{#address}}<p class="line"><b>አድራሻ፦</b> {{address}}</p>{{/address}}

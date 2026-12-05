@@ -40,6 +40,7 @@ import {
 } from '../services/userManagementApi';
 import { useGetDirectoriesListQuery } from '@/modules/directories/services/directoryApi';
 import { mergeDirectories } from '@/modules/directories/constants/directories';
+import { getApiError } from '@/modules/lettermodule/services/letters.api';
 import { useAppSelector } from '@/store';
 import { hasPermission, hasAnyPermission } from '@/modules/authmodule/utils/permissions';
 
@@ -203,6 +204,13 @@ export const UsersManager: React.FC<UsersManagerProps> = ({
   const [formSuccess, setFormSuccess] = useState<string | null>(null);
 
   const rolesList = rolesData?.data || [];
+  const assignableRoles = useMemo(
+    () =>
+      rolesList.filter(
+        (r) => !(Number(r.role_id) === 1 || /^system\s*admin$/i.test((r.role_name || '').trim()))
+      ),
+    [rolesList]
+  );
   const assignmentsList: RoleAssignmentRecord[] = assignmentsData?.data || [];
 
   const staffList: User[] = useMemo(() => {
@@ -304,7 +312,7 @@ export const UsersManager: React.FC<UsersManagerProps> = ({
 
   const openAssignModal = (user: User) => {
     setAssignModalUser(user);
-    setAssignRoleId(rolesList[0]?.role_id ?? '');
+    setAssignRoleId(assignableRoles[0]?.role_id ?? '');
     setAssignDirId(
       Number(availableDirectories[0]?.id || availableDirectories[0]?.directory_id || '') || ''
     );
@@ -330,9 +338,7 @@ export const UsersManager: React.FC<UsersManagerProps> = ({
       setAssignFeedback('Role and department assigned successfully.');
       refetchUsers();
     } catch (err: any) {
-      setAssignError(
-        err?.data?.error?.message || err?.data?.message || 'Failed to assign role and department.'
-      );
+      setAssignError(getApiError(err).message || 'Failed to assign role and department.');
     }
   };
 
@@ -342,9 +348,7 @@ export const UsersManager: React.FC<UsersManagerProps> = ({
       await deactivateAssignmentApi(assignmentId).unwrap();
       refetchUsers();
     } catch (err: any) {
-      setAssignError(
-        err?.data?.error?.message || err?.data?.message || 'Failed to remove assignment.'
-      );
+      setAssignError(getApiError(err).message || 'Failed to remove assignment.');
     }
   };
 
@@ -366,13 +370,18 @@ export const UsersManager: React.FC<UsersManagerProps> = ({
       setFormError('First Name, Last Name, Email, and Password are required.');
       return;
     }
+    if (password.length < 8) {
+      setFormError('Temporary password must be at least 8 characters.');
+      return;
+    }
 
+    const normalizedPhone = phone.trim();
     const payload = {
       first_name: firstName.trim(),
       last_name: lastName.trim(),
       email: email.trim(),
       employee_number: employeeNumber.trim() || undefined,
-      phone: phone.trim() || undefined,
+      phone: normalizedPhone && normalizedPhone !== '+251 91' ? normalizedPhone : undefined,
       password,
       account_status: initialAccountStatus,
     };
@@ -395,13 +404,7 @@ export const UsersManager: React.FC<UsersManagerProps> = ({
       refetchUsers();
     } catch (err: any) {
       console.error('Failed to create user on server:', err);
-      const apiMsg =
-        err?.data?.error?.message ||
-        err?.data?.message ||
-        (Array.isArray(err?.data?.error?.details)
-          ? err.data.error.details.map((d: any) => `${d.field}: ${d.message}`).join(', ')
-          : null);
-
+      const apiMsg = getApiError(err).message;
       setFormError(apiMsg || 'Could not create user account on server.');
     }
   };
@@ -724,16 +727,18 @@ export const UsersManager: React.FC<UsersManagerProps> = ({
                   </>
                 ) : (
                   <>
-                    {canAssignRoles && (
-                      <button
-                        type="button"
-                        onClick={() => openAssignModal(user)}
-                        className="text-xs text-purple-700 hover:text-purple-900 bg-purple-50 hover:bg-purple-100 px-2.5 py-1 rounded-lg font-semibold inline-flex items-center gap-1 cursor-pointer transition"
-                      >
-                        <Shield className="w-3.5 h-3.5" />
-                        <span>Assign Role / Dept</span>
-                      </button>
-                    )}
+                    {canAssignRoles &&
+                      Number(user.id) !== 1 &&
+                      user.email?.toLowerCase() !== 'admin@example.gov.et' && (
+                        <button
+                          type="button"
+                          onClick={() => openAssignModal(user)}
+                          className="text-xs text-purple-700 hover:text-purple-900 bg-purple-50 hover:bg-purple-100 px-2.5 py-1 rounded-lg font-semibold inline-flex items-center gap-1 cursor-pointer transition"
+                        >
+                          <Shield className="w-3.5 h-3.5" />
+                          <span>Assign Role / Dept</span>
+                        </button>
+                      )}
 
                     {isPending && canManageStatus ? (
                       <button
@@ -757,19 +762,23 @@ export const UsersManager: React.FC<UsersManagerProps> = ({
                           </button>
                         )}
 
-                        {canManageStatus && (
-                          <button
-                            type="button"
-                            onClick={() => handleToggleStatus(user, isSuspended ? 'active' : 'suspended')}
-                            className={`text-xs font-semibold px-2.5 py-1 rounded-lg transition cursor-pointer ${
-                              isSuspended
-                                ? 'text-emerald-700 bg-emerald-50 hover:bg-emerald-100'
-                                : 'text-rose-600 hover:bg-rose-50'
-                            }`}
-                          >
-                            {isSuspended ? 'Reactivate' : 'Suspend'}
-                          </button>
-                        )}
+                        {canManageStatus &&
+                          Number(user.id) !== 1 &&
+                          user.email?.toLowerCase() !== 'admin@example.gov.et' && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleToggleStatus(user, isSuspended ? 'active' : 'suspended')
+                              }
+                              className={`text-xs font-semibold px-2.5 py-1 rounded-lg transition cursor-pointer ${
+                                isSuspended
+                                  ? 'text-emerald-700 bg-emerald-50 hover:bg-emerald-100'
+                                  : 'text-rose-600 hover:bg-rose-50'
+                              }`}
+                            >
+                              {isSuspended ? 'Reactivate' : 'Suspend'}
+                            </button>
+                          )}
                       </>
                     )}
                   </>
@@ -978,11 +987,15 @@ export const UsersManager: React.FC<UsersManagerProps> = ({
                         value={password}
                         onChange={(e) => setPassword(e.target.value)}
                         placeholder="Min. 8 characters"
+                        minLength={8}
                         required
                         className="w-full pl-8 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono focus:ring-2 focus:ring-purple-500 focus:outline-none"
                       />
                       <Lock className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5" />
                     </div>
+                    <p className="text-[10px] text-slate-400 mt-1">
+                      Must be at least 8 characters (or click Generate).
+                    </p>
                   </div>
 
                   <div>
@@ -1116,7 +1129,7 @@ export const UsersManager: React.FC<UsersManagerProps> = ({
                       required
                     >
                       <option value="">Select Role...</option>
-                      {rolesList.map((r) => (
+                      {assignableRoles.map((r) => (
                         <option key={r.role_id} value={r.role_id}>
                           {r.role_name}
                         </option>

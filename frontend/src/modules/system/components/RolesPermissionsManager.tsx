@@ -54,6 +54,21 @@ interface RolesPermissionsManagerProps {
   initialUserId?: number | null;
 }
 
+const isSystemAdminRole = (role?: { role_id?: number; role_name?: string } | null) =>
+  Boolean(role && (Number(role.role_id) === 1 || /^system\s*admin$/i.test((role.role_name || '').trim())));
+
+const isBuiltInAdminUser = (u: {
+  uid?: number;
+  user_id?: number;
+  id?: number;
+  email?: string;
+  fullName?: string;
+  full_name?: string;
+}) =>
+  Number(u.uid ?? u.user_id ?? u.id) === 1 ||
+  (u.email || '').trim().toLowerCase() === 'admin@example.gov.et' ||
+  /^system\s*admin$/i.test((u.fullName || u.full_name || '').trim());
+
 export const RolesPermissionsManager: React.FC<RolesPermissionsManagerProps> = ({
   onBackToDashboard,
   initialTab = 'matrix',
@@ -102,7 +117,7 @@ export const RolesPermissionsManager: React.FC<RolesPermissionsManagerProps> = (
   const [updateAssignmentApi, { isLoading: isUpdatingAssignment }] = useUpdateRoleAssignmentMutation();
   const [deactivateAssignmentApi] = useDeactivateRoleAssignmentMutation();
 
-  const [selectedRoleId, setSelectedRoleId] = useState<number>(1);
+  const [selectedRoleId, setSelectedRoleId] = useState<number>(0);
   const [searchQuery, setSearchQuery] = useState('');
   const [actionFeedback, setActionFeedback] = useState<{ type: 'error' | 'success'; text: string } | null>(null);
 
@@ -137,12 +152,18 @@ export const RolesPermissionsManager: React.FC<RolesPermissionsManagerProps> = (
   }, [initialUserId]);
 
   const rolesList: Role[] = remoteRoles?.data || [];
+  const assignableRoles: Role[] = useMemo(
+    () => rolesList.filter((r) => !isSystemAdminRole(r)),
+    [rolesList]
+  );
   const permissionsList: Permission[] = remotePermissions?.data || [];
   const directories = useMemo(() => mergeDirectories(dirsData?.data), [dirsData?.data]);
   const assignmentsList = assignmentsData?.data || [];
   const rawUsers = usersData?.data || [];
 
-  const activeRole = rolesList.find((r) => r.role_id === selectedRoleId) || rolesList[0];
+  const activeRole =
+    rolesList.find((r) => r.role_id === selectedRoleId) || assignableRoles[0] || rolesList[0];
+  const isSelectedRoleSystemAdmin = isSystemAdminRole(activeRole);
 
   const {
     data: activeRolePermsData,
@@ -154,12 +175,12 @@ export const RolesPermissionsManager: React.FC<RolesPermissionsManagerProps> = (
 
   const activePerms = (activeRolePermsData?.data || []).map((p) => p.permission_code);
 
-  // Sync default selections for new assignment form
+  // Sync default selections for new assignment form (never auto-select System Admin)
   useEffect(() => {
-    if (newAssignRoleId === '' && rolesList.length > 0) {
-      setNewAssignRoleId(rolesList[0].role_id);
+    if (newAssignRoleId === '' && assignableRoles.length > 0) {
+      setNewAssignRoleId(assignableRoles[0].role_id);
     }
-  }, [newAssignRoleId, rolesList]);
+  }, [newAssignRoleId, assignableRoles]);
 
   useEffect(() => {
     if (newAssignDirId === '' && directories.length > 0) {
@@ -167,15 +188,9 @@ export const RolesPermissionsManager: React.FC<RolesPermissionsManagerProps> = (
     }
   }, [newAssignDirId, directories]);
 
-  useEffect(() => {
-    if (!selectedUserId && rawUsers.length > 0) {
-      setSelectedUserId(Number(rawUsers[0].user_id ?? rawUsers[0].id));
-    }
-  }, [selectedUserId, rawUsers]);
-
   // Role Permission Toggle
   const handleTogglePermission = async (perm: Permission) => {
-    if (!activeRole) return;
+    if (!activeRole || isSelectedRoleSystemAdmin) return;
     setActionFeedback(null);
     const isGranted = activePerms.includes(perm.permission_code);
 
@@ -198,7 +213,7 @@ export const RolesPermissionsManager: React.FC<RolesPermissionsManagerProps> = (
   };
 
   const handleBulkSyncFiltered = async (grant: boolean) => {
-    if (!activeRole) return;
+    if (!activeRole || isSelectedRoleSystemAdmin) return;
     setActionFeedback(null);
     const currentSet = new Set(
       (activeRolePermsData?.data || []).map((p) => p.permission_id)
@@ -396,24 +411,41 @@ export const RolesPermissionsManager: React.FC<RolesPermissionsManagerProps> = (
       p.permission_code.toLowerCase().includes(searchQuery.toLowerCase())
   );
 
+  const currentAuthUid = Number(currentUser?.id ?? currentUser?.user_id ?? 0);
+
   const normalizedUsers = useMemo(() => {
-    return rawUsers.map((u: any) => {
-      const uid = Number(u.user_id ?? u.id);
-      const userAssigns = assignmentsList.filter((a) => Number(a.user_id) === uid);
-      const activeCount = userAssigns.filter((a) => a.is_active).length;
-      const fullName =
-        u.full_name || `${u.first_name || ''} ${u.last_name || ''}`.trim() || u.email;
-      return {
-        uid,
-        fullName,
-        email: u.email || '',
-        employeeNumber: u.employee_number || '',
-        accountStatus: u.account_status || 'active',
-        assignments: userAssigns,
-        activeCount,
-      };
-    });
-  }, [rawUsers, assignmentsList]);
+    return rawUsers
+      .filter((u: any) => {
+        const uid = Number(u.user_id ?? u.id);
+        const fullName =
+          u.full_name || `${u.first_name || ''} ${u.last_name || ''}`.trim() || u.email;
+        if (isBuiltInAdminUser({ uid, email: u.email, fullName })) return false;
+        if (currentAuthUid && uid === currentAuthUid) return false;
+        return true;
+      })
+      .map((u: any) => {
+        const uid = Number(u.user_id ?? u.id);
+        const userAssigns = assignmentsList.filter((a) => Number(a.user_id) === uid);
+        const activeCount = userAssigns.filter((a) => a.is_active).length;
+        const fullName =
+          u.full_name || `${u.first_name || ''} ${u.last_name || ''}`.trim() || u.email;
+        return {
+          uid,
+          fullName,
+          email: u.email || '',
+          employeeNumber: u.employee_number || '',
+          accountStatus: u.account_status || 'active',
+          assignments: userAssigns,
+          activeCount,
+        };
+      });
+  }, [rawUsers, assignmentsList, currentAuthUid]);
+
+  useEffect(() => {
+    if (!selectedUserId && normalizedUsers.length > 0) {
+      setSelectedUserId(normalizedUsers[0].uid);
+    }
+  }, [selectedUserId, normalizedUsers]);
 
   const filteredUsers = normalizedUsers.filter((u) => {
     if (userFilterMode === 'unassigned' && u.activeCount > 0) return false;
@@ -575,12 +607,17 @@ export const RolesPermissionsManager: React.FC<RolesPermissionsManagerProps> = (
                       <div className="flex items-start justify-between gap-2">
                         <span className="text-sm font-bold text-slate-900">{role.role_name}</span>
                         <div className="flex items-center gap-1">
+                          {isSystemAdminRole(role) && (
+                            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-200 text-slate-700">
+                              Locked
+                            </span>
+                          )}
                           {isSelected && (
                             <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-200 text-amber-900">
                               {isRolePermsLoading ? '…' : `${grantedCount} perms`}
                             </span>
                           )}
-                          {canUpdateRole && (
+                          {canUpdateRole && !isSystemAdminRole(role) && (
                             <button
                               type="button"
                               onClick={(e) => openEditRoleModal(role, e)}
@@ -590,7 +627,7 @@ export const RolesPermissionsManager: React.FC<RolesPermissionsManagerProps> = (
                               <Pencil className="w-3.5 h-3.5" />
                             </button>
                           )}
-                          {canDeleteRole && (
+                          {canDeleteRole && !isSystemAdminRole(role) && (
                             <button
                               type="button"
                               onClick={(e) => handleDeleteRole(role, e)}
@@ -628,7 +665,9 @@ export const RolesPermissionsManager: React.FC<RolesPermissionsManagerProps> = (
                     )}
                   </div>
                   <p className="text-xs text-slate-500 mt-0.5">
-                    {isAssigning || isRevoking || isReplacingPerms
+                    {isSelectedRoleSystemAdmin
+                      ? 'System Admin holds top-level governance access and cannot have permissions self-granted or revoked here.'
+                      : isAssigning || isRevoking || isReplacingPerms
                       ? 'Saving permission changes…'
                       : 'Click any permission to grant or revoke it for this role, or edit permission details.'}
                   </p>
@@ -660,7 +699,10 @@ export const RolesPermissionsManager: React.FC<RolesPermissionsManagerProps> = (
                   />
                 </div>
 
-                {(canManageRoles || canUpdateRole) && activeRole && filteredPermissions.length > 0 && (
+                {(canManageRoles || canUpdateRole) &&
+                  activeRole &&
+                  !isSelectedRoleSystemAdmin &&
+                  filteredPermissions.length > 0 && (
                   <div className="flex items-center gap-2">
                     <button
                       type="button"
@@ -694,8 +736,10 @@ export const RolesPermissionsManager: React.FC<RolesPermissionsManagerProps> = (
                   return (
                     <div
                       key={perm.permission_id}
-                      onClick={() => handleTogglePermission(perm)}
-                      className={`p-4 rounded-xl border transition cursor-pointer flex items-start gap-3 select-none ${
+                      onClick={() => !isSelectedRoleSystemAdmin && handleTogglePermission(perm)}
+                      className={`p-4 rounded-xl border transition flex items-start gap-3 select-none ${
+                        isSelectedRoleSystemAdmin ? 'cursor-default' : 'cursor-pointer'
+                      } ${
                         hasPerm
                           ? 'bg-emerald-50/50 border-emerald-300 ring-1 ring-emerald-500/20'
                           : 'bg-white border-slate-200 hover:border-slate-300'
@@ -891,7 +935,7 @@ export const RolesPermissionsManager: React.FC<RolesPermissionsManagerProps> = (
                             required
                           >
                             <option value="">Choose Role...</option>
-                            {rolesList.map((r) => (
+                            {assignableRoles.map((r) => (
                               <option key={r.role_id} value={r.role_id}>
                                 {r.role_name}
                               </option>
@@ -972,7 +1016,7 @@ export const RolesPermissionsManager: React.FC<RolesPermissionsManagerProps> = (
                                     onChange={(e) => setEditAssignRoleId(Number(e.target.value))}
                                     className="px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-semibold"
                                   >
-                                    {rolesList.map((r) => (
+                                    {assignableRoles.map((r) => (
                                       <option key={r.role_id} value={r.role_id}>
                                         {r.role_name}
                                       </option>

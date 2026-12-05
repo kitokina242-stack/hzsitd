@@ -49,7 +49,10 @@ export const LetterTemplateFrame: React.FC<LetterTemplateFrameProps> = ({
   }, [isWaiting, onWaitingChange]);
 
   return (
-    <div className="flex flex-col h-full w-full min-h-0" style={{ colorScheme: 'light' }}>
+    <div
+      className="flex flex-col h-full w-full min-h-0 bg-white"
+      style={{ colorScheme: 'light', isolation: 'isolate' }}
+    >
       {url && isError && (
         <div
           role="alert"
@@ -60,7 +63,7 @@ export const LetterTemplateFrame: React.FC<LetterTemplateFrameProps> = ({
         </div>
       )}
 
-      <div className="relative flex-1 min-h-0 bg-slate-200/80">
+      <div className="relative flex-1 min-h-0 bg-slate-200/80" style={{ isolation: 'isolate' }}>
         {isWaiting ? (
           <div
             role="status"
@@ -75,7 +78,14 @@ export const LetterTemplateFrame: React.FC<LetterTemplateFrameProps> = ({
             title={title}
             sandbox="allow-same-origin allow-modals"
             srcDoc={srcDoc}
-            style={{ colorScheme: 'light', backgroundColor: '#ffffff' }}
+            style={{
+              colorScheme: 'light',
+              backgroundColor: '#ffffff',
+              isolation: 'isolate',
+              opacity: 1,
+              filter: 'none',
+              mixBlendMode: 'normal',
+            }}
             className={className}
           />
         )}
