@@ -139,19 +139,16 @@ export const UsersManager: React.FC<UsersManagerProps> = ({
 }) => {
   const currentUser = useAppSelector((state) => state.auth.user);
   const activeRole = useAppSelector((state) => state.auth.activeRole);
-  const canCreateUsers = hasPermission(currentUser, activeRole, 'user.create');
-  const canManageStatus = hasPermission(currentUser, activeRole, 'user.manage_status');
-  const canResetPassword = hasPermission(currentUser, activeRole, 'user.reset_password');
-  const canAssignRoles = hasAnyPermission(currentUser, activeRole, [
-    'role_assignment.create',
-    'role_assignment.update',
-  ]);
-  const isAdmin =
-    activeRole === 'System Admin' ||
-    canCreateUsers ||
-    canManageStatus ||
-    canResetPassword ||
-    canAssignRoles;
+  const isAdmin = activeRole === 'System Admin';
+  const canCreateUsers = isAdmin && hasPermission(currentUser, activeRole, 'user.create');
+  const canManageStatus = isAdmin && hasPermission(currentUser, activeRole, 'user.manage_status');
+  const canResetPassword = isAdmin && hasPermission(currentUser, activeRole, 'user.reset_password');
+  const canAssignRoles =
+    isAdmin &&
+    hasAnyPermission(currentUser, activeRole, [
+      'role_assignment.create',
+      'role_assignment.update',
+    ]);
 
   const { data: remoteData, isLoading: isUsersLoading, isError: isUsersError, refetch: refetchUsers } = useGetAdminUsersListQuery();
   const { data: rolesData } = useGetRolesListQuery(undefined, { skip: !canAssignRoles && activeRole !== 'System Admin' });

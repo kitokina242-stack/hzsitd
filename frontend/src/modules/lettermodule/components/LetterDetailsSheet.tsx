@@ -2,7 +2,11 @@
 
 import React from 'react';
 import Image from 'next/image';
-import { useGetLetterByIdQuery, useExecuteLetterActionMutation } from '../services/letterApi';
+import {
+  useGetLetterByIdQuery,
+  useExecuteLetterActionMutation,
+  getLetterDisplayStatus,
+} from '../services/letterApi';
 import { useAppSelector } from '@/store';
 import { Letter } from '@/types/letter';
 import { StatusPill } from './StatusPill';
@@ -41,6 +45,7 @@ export const LetterDetailsSheet: React.FC<LetterDetailsSheetProps> = ({
   onMinuteAndAssign,
 }) => {
   const activeRole = useAppSelector((state) => state.auth.activeRole);
+  const currentUserId = useAppSelector((state) => state.auth.user?.id ?? state.auth.user?.user_id);
   const { data, isLoading } = useGetLetterByIdQuery(letterId as number, {
     skip: !letterId,
   });
@@ -133,7 +138,7 @@ export const LetterDetailsSheet: React.FC<LetterDetailsSheetProps> = ({
                   <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-1">
                     Status
                   </div>
-                  <StatusPill status={letter.status} />
+                  <StatusPill status={getLetterDisplayStatus(letter, currentUserId)} />
                 </div>
                 <div className="p-3.5 bg-white rounded-xl border border-slate-200 shadow-sm">
                   <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-1">

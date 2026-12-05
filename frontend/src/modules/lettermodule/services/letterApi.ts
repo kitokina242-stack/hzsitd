@@ -47,7 +47,7 @@ const mapBackendStatus = (status: string): Letter['status'] => {
     case 'send':
       return 'Dispatched';
     case 'received':
-      return 'Under Review';
+      return 'Received';
     case 'responded':
     case 'closed':
       return 'Completed';
@@ -56,6 +56,31 @@ const mapBackendStatus = (status: string): Letter['status'] => {
     default:
       return (status as Letter['status']) || 'Dispatched';
   }
+};
+
+export const getLetterDisplayStatus = (
+  letter: Pick<Letter, 'status' | 'api_status' | 'direction' | 'created_by' | 'received_by' | 'assigned_officer_id'>,
+  currentUserId?: number | null,
+  viewerContext: 'inbox' | 'sent' | 'all' = 'all'
+): Letter['status'] => {
+  const api = (letter.api_status || '').toLowerCase();
+  const recipientId = letter.received_by ?? letter.assigned_officer_id;
+  const isRecipientView =
+    viewerContext === 'inbox' ||
+    (viewerContext !== 'sent' &&
+      ((Boolean(currentUserId) &&
+        Boolean(recipientId) &&
+        Number(recipientId) === Number(currentUserId) &&
+        Number(letter.created_by) !== Number(currentUserId)) ||
+        letter.direction === 'INCOMING'));
+
+  if (isRecipientView) {
+    if (api === 'send') return 'Pending Receipt';
+    if (api === 'received') return 'Received';
+    if (api === 'responded' || api === 'closed') return 'Completed';
+    if (api === 'archived') return 'Archived';
+  }
+  return letter.status;
 };
 
 export const normalizeBackendLetter = (raw: any): Letter => {

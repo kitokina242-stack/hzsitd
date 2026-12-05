@@ -34,7 +34,10 @@ export function useLetterLookups(skip = false) {
   const stampList = useMemo(
     () =>
       asArray(stamps.data).filter(
-        (s) => directoryId === null || s.directory_id === null || s.directory_id === directoryId
+        (s) =>
+          Boolean(s.stamp_image_url) &&
+          !s.stamp_image_url.includes('pending-upload.invalid') &&
+          (directoryId === null || s.directory_id === null || s.directory_id === directoryId)
       ),
     [stamps.data, directoryId]
   );

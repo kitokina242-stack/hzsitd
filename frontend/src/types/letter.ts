@@ -6,6 +6,8 @@ export type LetterPriority = 'Routine' | 'Urgent' | 'Confidential';
 
 export type LetterStatus =
   | 'Draft'
+  | 'Pending Receipt'
+  | 'Received'
   | 'Under Review'
   | 'Pending Department Head'
   | 'Approved'

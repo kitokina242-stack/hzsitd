@@ -7,6 +7,7 @@ import {
   useExecuteLetterActionMutation,
   useAddLetterCommentMutation,
   useAttachFilesToLetterMutation,
+  getLetterDisplayStatus,
   WorkflowAction,
 } from '../services/letterApi';
 import {
@@ -234,7 +235,7 @@ export const FullDocumentModal: React.FC<FullDocumentModalProps> = ({
                 <h3 className="text-sm sm:text-base font-bold text-slate-900 font-mono truncate">
                   {letter?.tracking_number || letter?.reference_no || `Letter #${letterId}`}
                 </h3>
-                {letter?.status && <StatusPill status={letter.status} />}
+                {letter && <StatusPill status={getLetterDisplayStatus(letter, currentUser?.id ?? currentUser?.user_id)} />}
               </div>
               {letter?.subject && (
                 <p className="text-xs text-slate-500 truncate mt-0.5">{letter.subject}</p>

@@ -9,7 +9,7 @@ interface StatusPillProps {
 }
 
 export const StatusPill: React.FC<StatusPillProps> = ({ status }) => {
-  if (status === 'Approved' || status === 'Dispatched' || status === 'Completed') {
+  if (status === 'Approved' || status === 'Dispatched' || status === 'Completed' || status === 'Received') {
     return (
       <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 whitespace-nowrap">
         <Image
@@ -20,6 +20,15 @@ export const StatusPill: React.FC<StatusPillProps> = ({ status }) => {
           unoptimized
         />
         {status}
+      </span>
+    );
+  }
+
+  if (status === 'Pending Receipt') {
+    return (
+      <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-amber-50 text-amber-800 border border-amber-200 whitespace-nowrap">
+        <span className="w-2 h-2 rounded-full bg-amber-500 animate-pulse flex-shrink-0" />
+        Pending Receipt
       </span>
     );
   }

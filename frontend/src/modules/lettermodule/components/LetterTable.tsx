@@ -6,6 +6,8 @@ import { Letter } from '@/types/letter';
 import { StatusPill } from './StatusPill';
 import { PriorityBadge } from './PriorityBadge';
 import { stripHtml } from '../utils/letterTemplate';
+import { getLetterDisplayStatus } from '../services/letterApi';
+import { useAppSelector } from '@/store';
 import { ChevronRight, Eye, FileText, Paperclip } from 'lucide-react';
 
 interface LetterTableProps {
@@ -13,6 +15,7 @@ interface LetterTableProps {
   onSelectLetter: (id: number) => void;
   onPreviewLetter?: (id: number) => void;
   isLoading?: boolean;
+  viewerContext?: 'inbox' | 'sent' | 'all';
 }
 
 export const LetterTable: React.FC<LetterTableProps> = ({
@@ -20,7 +23,9 @@ export const LetterTable: React.FC<LetterTableProps> = ({
   onSelectLetter,
   onPreviewLetter,
   isLoading = false,
+  viewerContext = 'all',
 }) => {
+  const currentUserId = useAppSelector((state) => state.auth.user?.id ?? state.auth.user?.user_id);
   if (isLoading) {
     return (
       <div className="bg-white rounded-2xl border border-slate-200 p-12 text-center">
@@ -82,7 +87,7 @@ export const LetterTable: React.FC<LetterTableProps> = ({
                 className="h-16 hover:bg-slate-50/80 cursor-pointer transition"
               >
                 <td className="px-4 py-4 whitespace-nowrap">
-                  <StatusPill status={l.status} />
+                  <StatusPill status={getLetterDisplayStatus(l, currentUserId, viewerContext)} />
                 </td>
                 <td className="px-4 py-4 whitespace-nowrap">
                   <div className="flex flex-col">

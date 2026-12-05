@@ -197,7 +197,8 @@ export const LetterDashboardLayout: React.FC = () => {
   const [rolesInitialTab, setRolesInitialTab] = useState<'matrix' | 'assignments'>('matrix');
   const [rolesInitialUserId, setRolesInitialUserId] = useState<number | null>(null);
 
-  // Permission-driven access flags (derived from `/auth/me` permissions with role fallback while loading)
+  // Permission-driven access flags (Admin governance pages are scoped to System Admin; Signatures & Stamps are permission-driven for all staff)
+  const isAdminRole = activeRole === 'System Admin';
   const canReadLetters = hasPermission(currentUser, activeRole, 'letter.read');
   const canCreateLetters = hasPermission(currentUser, activeRole, 'letter.create');
   const canArchiveLetters = hasAnyPermission(currentUser, activeRole, ['letter.archive', 'letter.read']);
@@ -214,8 +215,9 @@ export const LetterDashboardLayout: React.FC = () => {
   ]);
   const canCreateStamp = hasPermission(currentUser, activeRole, 'stamp.create');
   const canViewTemplates =
-    activeRole === 'System Admin' ||
+    isAdminRole &&
     hasAnyPermission(currentUser, activeRole, [
+      'template.read',
       'template.create',
       'template.update',
       'template.delete',
@@ -226,34 +228,43 @@ export const LetterDashboardLayout: React.FC = () => {
     'user.update',
   ]);
   const canAccessRoles =
-    activeRole === 'System Admin' ||
+    isAdminRole &&
     hasAnyPermission(currentUser, activeRole, [
+      'role.read',
       'role.create',
       'role.update',
       'role.delete',
+      'permission.read',
       'permission.create',
       'permission.update',
       'permission.delete',
+      'role_assignment.read',
       'role_assignment.create',
       'role_assignment.update',
     ]);
   const canAccessDirectories =
-    activeRole === 'System Admin' ||
+    isAdminRole &&
     hasAnyPermission(currentUser, activeRole, [
+      'directory.read',
       'directory.create',
       'directory.update',
     ]);
-  const canAccessAudit = hasPermission(currentUser, activeRole, 'audit.read');
+  const canAccessAudit =
+    (isAdminRole || activeRole === 'Department Head') &&
+    hasPermission(currentUser, activeRole, 'audit.read');
   const canAccessSettings =
-    activeRole === 'System Admin' ||
+    isAdminRole &&
     hasAnyPermission(currentUser, activeRole, [
+      'announcement.read',
       'announcement.create',
       'announcement.update',
       'announcement.publish',
       'announcement.delete',
+      'faq.read',
       'faq.create',
       'faq.update',
       'faq.delete',
+      'inquiry.read',
       'inquiry.update',
     ]);
   const canUseChat = hasAnyPermission(currentUser, activeRole, [
@@ -749,22 +760,11 @@ export const LetterDashboardLayout: React.FC = () => {
                   </div>
 
                   <div className="flex items-center gap-3">
-                    {activeRole !== 'System Admin' ? (
-                      <button
-                        type="button"
-                        onClick={() => setIsComposeOpen(true)}
-                        className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-emerald-600 text-white font-bold text-xs hover:bg-emerald-700 transition shadow-xs"
-                      >
-                        <Plus className="w-3.5 h-3.5" />
-                        <span>
-                          {activeRole === 'Officer' ? 'New Memo' : 'New Letter'}
-                        </span>
-                      </button>
-                    ) : (
+                    {activeRole === 'System Admin' && (
                       <button
                         type="button"
                         onClick={() => setCurrentNav('users')}
-                        className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-purple-600 text-white font-bold text-xs hover:bg-purple-700 transition shadow-xs"
+                        className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-purple-600 text-white font-bold text-xs hover:bg-purple-700 transition shadow-xs cursor-pointer"
                       >
                         <Shield className="w-3.5 h-3.5" />
                         <span>Provision Staff Account</span>
@@ -2071,16 +2071,6 @@ export const LetterDashboardLayout: React.FC = () => {
                     <span className="text-xs font-bold px-3 py-1.5 rounded-xl bg-slate-100 text-slate-800 border border-slate-200">
                       {viewLetters.length} {viewLetters.length === 1 ? 'Record' : 'Records'}
                     </span>
-                    {canCreateLetters && (
-                      <button
-                        type="button"
-                        onClick={() => setIsComposeOpen(true)}
-                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 text-white font-bold text-xs hover:bg-emerald-700 transition shadow-xs cursor-pointer"
-                      >
-                        <Plus className="w-3.5 h-3.5" />
-                        <span>Compose Letter</span>
-                      </button>
-                    )}
                   </div>
                 </div>
 
@@ -2089,6 +2079,13 @@ export const LetterDashboardLayout: React.FC = () => {
                   <LetterTable
                     letters={viewLetters}
                     isLoading={isLettersLoading}
+                    viewerContext={
+                      currentNav === 'inbox' || currentNav === 'directives'
+                        ? 'inbox'
+                        : currentNav === 'sent'
+                        ? 'sent'
+                        : 'all'
+                    }
                     onSelectLetter={(id) => setSelectedLetterId(id)}
                     onPreviewLetter={(id) => {
                       setFullDocTab('document');

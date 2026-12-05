@@ -210,10 +210,14 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
     permissions.canViewTemplates;
 
   const hasGovernanceSection =
-    permissions.canAccessUsers ||
-    permissions.canAccessRoles ||
-    permissions.canAccessAudit ||
-    permissions.canAccessSettings;
+    activeRole === 'System Admin'
+      ? permissions.canAccessUsers ||
+        permissions.canAccessRoles ||
+        permissions.canAccessAudit ||
+        permissions.canAccessSettings
+      : activeRole === 'Department Head'
+      ? permissions.canAccessAudit
+      : false;
 
   const tierLabel =
     activeRole === 'Department Head'
@@ -536,10 +540,12 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
       )}
 
       {/* Group 4: Organizational Hierarchy (Directorates Tree) */}
-      {(treeRoots.length > 0 || permissions.canAccessDirectories) && (
+      {(treeRoots.length > 0 || permissions.canAccessDirectories || (activeRole !== 'System Admin' && permissions.canAccessUsers)) && (
         <div>
           <div className="px-3 mb-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-400">
-            Organizational Hierarchy
+            {activeRole === 'Department Head' || activeRole === 'System Admin'
+              ? 'Organizational Hierarchy'
+              : 'My Directorate'}
           </div>
           <div className="space-y-0.5 text-xs text-slate-600">
             {permissions.canAccessDirectories && (
@@ -557,18 +563,36 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
               </button>
             )}
             {treeRoots.map((root) => renderDirNode(root, 0))}
+            {activeRole !== 'System Admin' && permissions.canAccessUsers && (
+              <button
+                type="button"
+                onClick={() => onNavigate('users', null)}
+                className={`w-full flex items-center gap-2.5 px-3 py-1.5 rounded-lg transition cursor-pointer mt-1 ${
+                  currentNav === 'users'
+                    ? 'bg-white text-slate-900 font-bold border border-slate-200/90 shadow-xs ring-1 ring-slate-900/5'
+                    : 'hover:text-slate-900 hover:bg-slate-100/70'
+                }`}
+              >
+                <Users className="w-4 h-4 text-slate-500 flex-shrink-0" />
+                <span>
+                  {activeRole === 'Directory Lead'
+                    ? 'Directory Officers'
+                    : 'Staff Directory'}
+                </span>
+              </button>
+            )}
           </div>
         </div>
       )}
 
-      {/* Group 5: Governance & Access Control (Permission-Driven) */}
+      {/* Group 5: Administration & Governance (System Admin & Executive Audit only) */}
       {hasGovernanceSection && (
         <div>
           <div className="px-3 mb-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-400">
-            Governance &amp; Access
+            {activeRole === 'System Admin' ? 'Administration' : 'Executive Oversight'}
           </div>
           <div className="space-y-0.5 text-xs text-slate-600">
-            {permissions.canAccessUsers && (
+            {activeRole === 'System Admin' && permissions.canAccessUsers && (
               <button
                 type="button"
                 onClick={() => onNavigate('users', null)}
@@ -579,13 +603,7 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
                 }`}
               >
                 <Users className="w-4 h-4 text-slate-500 flex-shrink-0" />
-                <span>
-                  {activeRole === 'Directory Lead'
-                    ? 'Directory Officers'
-                    : activeRole === 'System Admin'
-                    ? 'Staff Accounts & Users'
-                    : 'Staff Directory'}
-                </span>
+                <span>Staff Accounts &amp; Users</span>
               </button>
             )}
 

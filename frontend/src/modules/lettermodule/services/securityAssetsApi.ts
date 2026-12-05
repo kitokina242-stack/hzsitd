@@ -156,6 +156,29 @@ export const securityAssetsApi = apiSlice.injectEndpoints({
       providesTags: ['Signatures'],
     }),
 
+    getSignaturesByUser: builder.query<{ success: boolean; data: Signature[] }, number>({
+      query: (userId) => `/signatures?signed_by=${userId}&limit=100`,
+      transformResponse: (response: any) => {
+        const raw = Array.isArray(response)
+          ? response
+          : Array.isArray(response?.data)
+          ? response.data
+          : Array.isArray(response?.signatures)
+          ? response.signatures
+          : [];
+        return {
+          success: response?.success ?? true,
+          data: raw.map((sig: any) => ({
+            ...sig,
+            signature_id: sig.signature_id ?? sig.id,
+            signature_type: sig.signature_type || 'digital_certificate',
+            is_active: sig.is_active !== false,
+          })),
+        };
+      },
+      providesTags: (_res, _err, userId) => ['Signatures', { type: 'Signatures', id: `user-${userId}` }],
+    }),
+
     getSignatureById: builder.query<{ success: boolean; data: Signature }, number>({
       query: (signatureId) => `/signatures/${signatureId}`,
       transformResponse: (response: any) => ({
@@ -400,6 +423,7 @@ export const {
   useDeleteStampMutation,
   useUploadStampImageMutation,
   useGetSignaturesQuery,
+  useGetSignaturesByUserQuery,
   useGetSignatureByIdQuery,
   useCreateSignatureMutation,
   useUpdateSignatureMutation,

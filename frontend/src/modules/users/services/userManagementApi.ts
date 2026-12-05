@@ -116,7 +116,7 @@ export const userManagementApi = apiSlice.injectEndpoints({
       { user_id?: number; role_id?: number; directory_id?: number; is_active?: boolean } | void
     >({
       query: (params) => {
-        const q = new URLSearchParams({ limit: '200' });
+        const q = new URLSearchParams({ limit: '100' });
         if (params?.user_id) q.set('user_id', String(params.user_id));
         if (params?.role_id) q.set('role_id', String(params.role_id));
         if (params?.directory_id) q.set('directory_id', String(params.directory_id));

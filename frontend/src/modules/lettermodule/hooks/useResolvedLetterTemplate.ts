@@ -4,6 +4,7 @@ import { useMemo } from 'react';
 import { Letter } from '@/types/letter';
 import {
   useGetSignaturesQuery,
+  useGetSignaturesByUserQuery,
   useGetSignatureByIdQuery,
   useGetStampsQuery,
   useGetStampByIdQuery,
@@ -21,6 +22,7 @@ const BACKEND_ORIGIN = (
 
 export const resolveLetterAssetUrl = (pathOrUrl?: string | null): string => {
   if (!pathOrUrl) return '';
+  if (pathOrUrl.includes('pending-upload.invalid')) return '';
   if (/^(https?:|blob:|data:)/i.test(pathOrUrl)) return pathOrUrl;
   return `${BACKEND_ORIGIN}${pathOrUrl.startsWith('/') ? '' : '/'}${pathOrUrl}`;
 };
@@ -56,25 +58,56 @@ export function useResolvedLetterTemplate(letter: Letter | undefined | null, ena
     [signaturesList, letter?.signature_id]
   );
 
-  // Only invoke single-asset fallback AFTER the cached list query finishes and doesn't contain the asset
+  const flatSigUrl = (letter as any)?.signature_image_url as string | undefined;
+  const flatStampUrl = (letter as any)?.stamp_image_url as string | undefined;
+  const flatTemplateKey = (letter as any)?.template_storage_key as string | undefined;
+
+  const senderUserId = Number(letter?.created_by ?? letter?.sender?.user_id ?? 0);
+  const needsSenderSignatures =
+    enabled &&
+    Boolean(letter?.signature_id) &&
+    Boolean(senderUserId) &&
+    !letter?.signature?.signature_image_url &&
+    !flatSigUrl &&
+    !isSigsListLoading &&
+    !matchedSignatureFromList?.signature_image_url;
+
+  const { data: senderSigsResp, isFetching: isFetchingSenderSigs } = useGetSignaturesByUserQuery(
+    senderUserId,
+    { skip: !needsSenderSignatures }
+  );
+
+  const matchedSignatureFromSender = useMemo(
+    () =>
+      (senderSigsResp?.data || []).find(
+        (sig) => Number(sig.signature_id) === Number(letter?.signature_id)
+      ),
+    [senderSigsResp?.data, letter?.signature_id]
+  );
+
+  // Only invoke single-asset fallback AFTER list queries finish and don't contain the asset
   const needsTemplateById =
     enabled &&
     Boolean(letter?.template_id) &&
     !letter?.template?.template_storage_key &&
+    !flatTemplateKey &&
     !isTemplatesListLoading &&
     !matchedTemplateFromList?.template_storage_key;
   const needsStampById =
     enabled &&
     Boolean(letter?.stamp_id) &&
     !letter?.stamp?.stamp_image_url &&
+    !flatStampUrl &&
     !isStampsListLoading &&
     !matchedStampFromList?.stamp_image_url;
   const needsSignatureById =
     enabled &&
     Boolean(letter?.signature_id) &&
     !letter?.signature?.signature_image_url &&
+    !flatSigUrl &&
     !isSigsListLoading &&
-    !matchedSignatureFromList?.signature_image_url;
+    !matchedSignatureFromList?.signature_image_url &&
+    (!needsSenderSignatures || (!isFetchingSenderSigs && !matchedSignatureFromSender?.signature_image_url));
 
   const { data: singleTemplateResp, isFetching: isFetchingTemplateById } = useGetTemplateByIdQuery(
     Number(letter?.template_id ?? 0),
@@ -92,9 +125,12 @@ export function useResolvedLetterTemplate(letter: Letter | undefined | null, ena
   const resolvedTemplate = letter?.template ?? matchedTemplateFromList ?? singleTemplateResp?.data;
   const resolvedStamp = letter?.stamp ?? matchedStampFromList ?? singleStampResp?.data;
   const resolvedSignature =
-    letter?.signature ?? matchedSignatureFromList ?? singleSignatureResp?.data;
+    letter?.signature ??
+    matchedSignatureFromList ??
+    matchedSignatureFromSender ??
+    singleSignatureResp?.data;
 
-  const templateKey = resolvedTemplate?.template_storage_key ?? null;
+  const templateKey = resolvedTemplate?.template_storage_key ?? flatTemplateKey ?? null;
   const templateName = resolvedTemplate?.template_name ?? undefined;
 
   const isGenerated = Boolean(
@@ -112,14 +148,18 @@ export function useResolvedLetterTemplate(letter: Letter | undefined | null, ena
       letter &&
       ((Boolean(letter.signature_id) &&
         !letter.signature?.signature_image_url &&
+        !flatSigUrl &&
         !matchedSignatureFromList &&
-        (isSigsListLoading || isFetchingSignatureById)) ||
+        !matchedSignatureFromSender &&
+        (isSigsListLoading || isFetchingSenderSigs || isFetchingSignatureById)) ||
         (Boolean(letter.stamp_id) &&
           !letter.stamp?.stamp_image_url &&
+          !flatStampUrl &&
           !matchedStampFromList &&
           (isStampsListLoading || isFetchingStampById)) ||
         (Boolean(letter.template_id) &&
           !letter.template?.template_storage_key &&
+          !flatTemplateKey &&
           !matchedTemplateFromList &&
           (isTemplatesListLoading || isFetchingTemplateById)))
   );
@@ -132,10 +172,10 @@ export function useResolvedLetterTemplate(letter: Letter | undefined | null, ena
       rawContent && !/<\w+[^>]*>/.test(rawContent) ? textToHtml(rawContent) : rawContent;
 
     const signatureImg = resolveLetterAssetUrl(
-      letter.signature?.signature_image_url ?? resolvedSignature?.signature_image_url ?? ''
+      letter.signature?.signature_image_url ?? flatSigUrl ?? resolvedSignature?.signature_image_url ?? ''
     );
     const stampImg = resolveLetterAssetUrl(
-      letter.stamp?.stamp_image_url ?? resolvedStamp?.stamp_image_url ?? ''
+      letter.stamp?.stamp_image_url ?? flatStampUrl ?? resolvedStamp?.stamp_image_url ?? ''
     );
 
     return {
@@ -163,7 +203,7 @@ export function useResolvedLetterTemplate(letter: Letter | undefined | null, ena
       signature_image: signatureImg,
       stamp_image: stampImg,
     };
-  }, [letter, resolvedSignature, resolvedStamp]);
+  }, [letter, flatSigUrl, flatStampUrl, resolvedSignature, resolvedStamp]);
 
   return {
     isGenerated,
