@@ -24,7 +24,8 @@ import {
   Stamp,
   PenTool,
   Hash,
-  Briefcase
+  Briefcase,
+  Loader2
 } from 'lucide-react';
 import { User, Directory, UserRole, AccountStatus } from '@/types/auth';
 import {
@@ -177,6 +178,7 @@ export const UsersManager: React.FC<UsersManagerProps> = ({
   const [assignDirId, setAssignDirId] = useState<number | ''>('');
   const [assignFeedback, setAssignFeedback] = useState<string | null>(null);
   const [assignError, setAssignError] = useState<string | null>(null);
+  const [confirmingAssign, setConfirmingAssign] = useState(false);
   const [recentlyCreatedUserId, setRecentlyCreatedUserId] = useState<number | null>(null);
 
   // Synchronize directories across custom additions and defaults
@@ -318,12 +320,17 @@ export const UsersManager: React.FC<UsersManagerProps> = ({
     );
     setAssignFeedback(null);
     setAssignError(null);
+    setConfirmingAssign(false);
   };
 
   const handleAssignRoleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!assignModalUser || !assignRoleId || !assignDirId) {
       setAssignError('Please choose both a role and a department.');
+      return;
+    }
+    if (!confirmingAssign) {
+      setConfirmingAssign(true);
       return;
     }
     setAssignError(null);
@@ -335,9 +342,11 @@ export const UsersManager: React.FC<UsersManagerProps> = ({
         directory_id: Number(assignDirId),
         is_active: true,
       }).unwrap();
+      setConfirmingAssign(false);
       setAssignFeedback('Role and department assigned successfully.');
       refetchUsers();
     } catch (err: any) {
+      setConfirmingAssign(false);
       setAssignError(getApiError(err).message || 'Failed to assign role and department.');
     }
   };
@@ -729,7 +738,9 @@ export const UsersManager: React.FC<UsersManagerProps> = ({
                   <>
                     {canAssignRoles &&
                       Number(user.id) !== 1 &&
-                      user.email?.toLowerCase() !== 'admin@example.gov.et' && (
+                      !['admin@example.gov.et', 'newadmin@email.com'].includes(
+                        (user.email || '').toLowerCase()
+                      ) && (
                         <button
                           type="button"
                           onClick={() => openAssignModal(user)}
@@ -764,7 +775,9 @@ export const UsersManager: React.FC<UsersManagerProps> = ({
 
                         {canManageStatus &&
                           Number(user.id) !== 1 &&
-                          user.email?.toLowerCase() !== 'admin@example.gov.et' && (
+                          !['admin@example.gov.et', 'newadmin@email.com'].includes(
+                            (user.email || '').toLowerCase()
+                          ) && (
                             <button
                               type="button"
                               onClick={() =>
@@ -1124,7 +1137,10 @@ export const UsersManager: React.FC<UsersManagerProps> = ({
                     <label className="block text-xs font-semibold text-slate-700 mb-1">Role *</label>
                     <select
                       value={assignRoleId}
-                      onChange={(e) => setAssignRoleId(Number(e.target.value))}
+                      onChange={(e) => {
+                        setAssignRoleId(Number(e.target.value));
+                        setConfirmingAssign(false);
+                      }}
                       className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs focus:ring-2 focus:ring-purple-500 focus:outline-none font-semibold text-slate-800"
                       required
                     >
@@ -1140,7 +1156,10 @@ export const UsersManager: React.FC<UsersManagerProps> = ({
                     <label className="block text-xs font-semibold text-slate-700 mb-1">Department / Directorate *</label>
                     <select
                       value={assignDirId}
-                      onChange={(e) => setAssignDirId(Number(e.target.value))}
+                      onChange={(e) => {
+                        setAssignDirId(Number(e.target.value));
+                        setConfirmingAssign(false);
+                      }}
                       className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs focus:ring-2 focus:ring-purple-500 focus:outline-none font-semibold text-slate-800"
                       required
                     >
@@ -1156,40 +1175,83 @@ export const UsersManager: React.FC<UsersManagerProps> = ({
                     </select>
                   </div>
                 </div>
+                <p className="text-[11px] text-amber-700 font-medium">
+                  Selecting an option only previews it — click Confirm Change to save on the server.
+                </p>
 
-                <div className="flex items-center justify-between pt-2">
-                  {onNavigateToRolesAssignments ? (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const uid = assignModalUser.id;
-                        setAssignModalUser(null);
-                        onNavigateToRolesAssignments(uid);
-                      }}
-                      className="text-xs font-semibold text-purple-700 hover:text-purple-900 cursor-pointer"
-                    >
-                      Open Full Roles &amp; Permissions Page →
-                    </button>
-                  ) : (
-                    <span />
-                  )}
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setAssignModalUser(null)}
-                      className="px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:bg-slate-100"
-                    >
-                      Close
-                    </button>
-                    <button
-                      type="submit"
-                      disabled={isAssigningRole || !assignRoleId || !assignDirId}
-                      className="px-4 py-1.5 rounded-lg text-xs font-bold text-white bg-purple-600 hover:bg-purple-700 disabled:opacity-50 cursor-pointer"
-                    >
-                      {isAssigningRole ? 'Assigning...' : 'Assign Role & Dept'}
-                    </button>
+                {confirmingAssign ? (
+                  <div className="p-3 rounded-xl bg-purple-50 border border-purple-200 flex flex-wrap items-center justify-between gap-2.5">
+                    <span className="text-xs font-semibold text-purple-900">
+                      Confirm assigning{' '}
+                      <strong>
+                        {assignableRoles.find((r) => r.role_id === Number(assignRoleId))?.role_name ||
+                          'Role'}
+                      </strong>{' '}
+                      to <strong>{assignModalUser.full_name}</strong>?
+                    </span>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={isAssigningRole}
+                        onClick={() => setConfirmingAssign(false)}
+                        className="px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-600 bg-white border border-slate-200 hover:bg-slate-50 cursor-pointer"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="submit"
+                        disabled={isAssigningRole || !assignRoleId || !assignDirId}
+                        className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg text-xs font-bold text-white bg-purple-600 hover:bg-purple-700 disabled:opacity-50 cursor-pointer"
+                      >
+                        {isAssigningRole ? (
+                          <>
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            <span>Confirming Change…</span>
+                          </>
+                        ) : (
+                          <>
+                            <Check className="w-3.5 h-3.5" />
+                            <span>Confirm Change</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
                   </div>
-                </div>
+                ) : (
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
+                    {onNavigateToRolesAssignments ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const uid = assignModalUser.id;
+                          setAssignModalUser(null);
+                          onNavigateToRolesAssignments(uid);
+                        }}
+                        className="text-xs font-semibold text-purple-700 hover:text-purple-900 cursor-pointer"
+                      >
+                        Open Full Roles &amp; Permissions Page →
+                      </button>
+                    ) : (
+                      <span />
+                    )}
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setAssignModalUser(null)}
+                        className="px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:bg-slate-100 cursor-pointer"
+                      >
+                        Close
+                      </button>
+                      <button
+                        type="submit"
+                        disabled={isAssigningRole || !assignRoleId || !assignDirId}
+                        className="px-4 py-1.5 rounded-lg text-xs font-bold text-white bg-purple-600 hover:bg-purple-700 disabled:opacity-50 cursor-pointer"
+                      >
+                        Assign Role &amp; Dept
+                      </button>
+                    </div>
+                  </div>
+                )}
               </form>
             </div>
           </div>

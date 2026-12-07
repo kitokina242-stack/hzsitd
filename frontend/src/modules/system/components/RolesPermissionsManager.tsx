@@ -18,6 +18,7 @@ import {
   UserCheck,
   Ban,
   RotateCcw,
+  Loader2,
 } from 'lucide-react';
 import {
   useGetRolesQuery,
@@ -64,10 +65,17 @@ const isBuiltInAdminUser = (u: {
   email?: string;
   fullName?: string;
   full_name?: string;
-}) =>
-  Number(u.uid ?? u.user_id ?? u.id) === 1 ||
-  (u.email || '').trim().toLowerCase() === 'admin@example.gov.et' ||
-  /^system\s*admin$/i.test((u.fullName || u.full_name || '').trim());
+}) => {
+  const uid = Number(u.uid ?? u.user_id ?? u.id);
+  const email = (u.email || '').trim().toLowerCase();
+  const name = (u.fullName || u.full_name || '').trim();
+  return (
+    uid === 1 ||
+    email === 'admin@example.gov.et' ||
+    email === 'newadmin@email.com' ||
+    /^(system|new)\s*admin$/i.test(name)
+  );
+};
 
 export const RolesPermissionsManager: React.FC<RolesPermissionsManagerProps> = ({
   onBackToDashboard,
@@ -143,6 +151,8 @@ export const RolesPermissionsManager: React.FC<RolesPermissionsManagerProps> = (
   const [editingAssignmentId, setEditingAssignmentId] = useState<number | null>(null);
   const [editAssignRoleId, setEditAssignRoleId] = useState<number>(0);
   const [editAssignDirId, setEditAssignDirId] = useState<number>(0);
+  const [confirmingNewAssign, setConfirmingNewAssign] = useState(false);
+  const [confirmingEditAssignId, setConfirmingEditAssignId] = useState<number | null>(null);
 
   useEffect(() => {
     if (initialUserId) {
@@ -357,6 +367,10 @@ export const RolesPermissionsManager: React.FC<RolesPermissionsManagerProps> = (
   const handleAssignUserRole = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedUserId || !newAssignRoleId || !newAssignDirId) return;
+    if (!confirmingNewAssign) {
+      setConfirmingNewAssign(true);
+      return;
+    }
     setActionFeedback(null);
     try {
       await createAssignmentApi({
@@ -365,17 +379,23 @@ export const RolesPermissionsManager: React.FC<RolesPermissionsManagerProps> = (
         directory_id: Number(newAssignDirId),
         is_active: true,
       }).unwrap();
+      setConfirmingNewAssign(false);
       setActionFeedback({
         type: 'success',
         text: 'Role and department assigned to user successfully.',
       });
     } catch (err) {
+      setConfirmingNewAssign(false);
       setActionFeedback({ type: 'error', text: getApiError(err).message });
     }
   };
 
   const handleSaveEditAssignment = async (assignmentId: number) => {
     if (!editAssignRoleId || !editAssignDirId) return;
+    if (confirmingEditAssignId !== assignmentId) {
+      setConfirmingEditAssignId(assignmentId);
+      return;
+    }
     setActionFeedback(null);
     try {
       await updateAssignmentApi({
@@ -383,9 +403,11 @@ export const RolesPermissionsManager: React.FC<RolesPermissionsManagerProps> = (
         role_id: editAssignRoleId,
         directory_id: editAssignDirId,
       }).unwrap();
+      setConfirmingEditAssignId(null);
       setEditingAssignmentId(null);
       setActionFeedback({ type: 'success', text: 'Role & department assignment updated.' });
     } catch (err) {
+      setConfirmingEditAssignId(null);
       setActionFeedback({ type: 'error', text: getApiError(err).message });
     }
   };
@@ -863,6 +885,8 @@ export const RolesPermissionsManager: React.FC<RolesPermissionsManagerProps> = (
                       onClick={() => {
                         setSelectedUserId(u.uid);
                         setEditingAssignmentId(null);
+                        setConfirmingNewAssign(false);
+                        setConfirmingEditAssignId(null);
                       }}
                       className={`w-full text-left p-3.5 rounded-2xl border transition cursor-pointer ${
                         isSelected
@@ -930,7 +954,10 @@ export const RolesPermissionsManager: React.FC<RolesPermissionsManagerProps> = (
                           </label>
                           <select
                             value={newAssignRoleId}
-                            onChange={(e) => setNewAssignRoleId(Number(e.target.value))}
+                            onChange={(e) => {
+                              setNewAssignRoleId(Number(e.target.value));
+                              setConfirmingNewAssign(false);
+                            }}
                             className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-purple-500"
                             required
                           >
@@ -948,7 +975,10 @@ export const RolesPermissionsManager: React.FC<RolesPermissionsManagerProps> = (
                           </label>
                           <select
                             value={newAssignDirId}
-                            onChange={(e) => setNewAssignDirId(Number(e.target.value))}
+                            onChange={(e) => {
+                              setNewAssignDirId(Number(e.target.value));
+                              setConfirmingNewAssign(false);
+                            }}
                             className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-purple-500"
                             required
                           >
@@ -964,16 +994,67 @@ export const RolesPermissionsManager: React.FC<RolesPermissionsManagerProps> = (
                           </select>
                         </div>
                       </div>
-                      <div className="flex justify-end">
-                        <button
-                          type="submit"
-                          disabled={isAssigningUserRole || !newAssignRoleId || !newAssignDirId}
-                          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-xs font-bold disabled:opacity-50 transition cursor-pointer"
-                        >
-                          <Plus className="w-3.5 h-3.5" />
-                          <span>{isAssigningUserRole ? 'Assigning…' : 'Assign Role & Department'}</span>
-                        </button>
-                      </div>
+                      <p className="text-[11px] text-amber-700 font-medium">
+                        Selecting from the dropdown only previews your choice — click below to confirm and save.
+                      </p>
+                      {confirmingNewAssign ? (
+                        <div className="p-3 rounded-xl bg-purple-50 border border-purple-200 flex flex-wrap items-center justify-between gap-2.5">
+                          <span className="text-xs font-semibold text-purple-900">
+                            Confirm assigning{' '}
+                            <strong>
+                              {assignableRoles.find((r) => r.role_id === Number(newAssignRoleId))
+                                ?.role_name || 'Role'}
+                            </strong>{' '}
+                            (
+                            {directories.find(
+                              (d) => Number(d.id || d.directory_id) === Number(newAssignDirId)
+                            )?.name ||
+                              directories.find(
+                                (d) => Number(d.id || d.directory_id) === Number(newAssignDirId)
+                              )?.directory_name ||
+                              'Department'}
+                            ) to <strong>{selectedUserObj.fullName}</strong>?
+                          </span>
+                          <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              disabled={isAssigningUserRole}
+                              onClick={() => setConfirmingNewAssign(false)}
+                              className="px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-600 bg-white border border-slate-200 hover:bg-slate-50 cursor-pointer"
+                            >
+                              Cancel
+                            </button>
+                            <button
+                              type="submit"
+                              disabled={isAssigningUserRole || !newAssignRoleId || !newAssignDirId}
+                              className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-purple-600 hover:bg-purple-700 text-white text-xs font-bold disabled:opacity-50 transition cursor-pointer"
+                            >
+                              {isAssigningUserRole ? (
+                                <>
+                                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                  <span>Confirming Change…</span>
+                                </>
+                              ) : (
+                                <>
+                                  <Check className="w-3.5 h-3.5" />
+                                  <span>Confirm Change</span>
+                                </>
+                              )}
+                            </button>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="flex flex-wrap justify-end">
+                          <button
+                            type="submit"
+                            disabled={isAssigningUserRole || !newAssignRoleId || !newAssignDirId}
+                            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-xs font-bold disabled:opacity-50 transition cursor-pointer"
+                          >
+                            <Plus className="w-3.5 h-3.5" />
+                            <span>Assign Role &amp; Department</span>
+                          </button>
+                        </div>
+                      )}
                     </form>
                   )}
                 </div>
@@ -1013,7 +1094,10 @@ export const RolesPermissionsManager: React.FC<RolesPermissionsManagerProps> = (
                                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                                   <select
                                     value={editAssignRoleId}
-                                    onChange={(e) => setEditAssignRoleId(Number(e.target.value))}
+                                    onChange={(e) => {
+                                      setEditAssignRoleId(Number(e.target.value));
+                                      setConfirmingEditAssignId(null);
+                                    }}
                                     className="px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-semibold"
                                   >
                                     {assignableRoles.map((r) => (
@@ -1024,7 +1108,10 @@ export const RolesPermissionsManager: React.FC<RolesPermissionsManagerProps> = (
                                   </select>
                                   <select
                                     value={editAssignDirId}
-                                    onChange={(e) => setEditAssignDirId(Number(e.target.value))}
+                                    onChange={(e) => {
+                                      setEditAssignDirId(Number(e.target.value));
+                                      setConfirmingEditAssignId(null);
+                                    }}
                                     className="px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-semibold"
                                   >
                                     {directories.map((d) => {
@@ -1037,23 +1124,72 @@ export const RolesPermissionsManager: React.FC<RolesPermissionsManagerProps> = (
                                     })}
                                   </select>
                                 </div>
-                                <div className="flex justify-end gap-2">
-                                  <button
-                                    type="button"
-                                    onClick={() => setEditingAssignmentId(null)}
-                                    className="px-3 py-1 rounded-lg text-xs text-slate-600 hover:bg-slate-100"
-                                  >
-                                    Cancel
-                                  </button>
-                                  <button
-                                    type="button"
-                                    disabled={isUpdatingAssignment}
-                                    onClick={() => handleSaveEditAssignment(a.assignment_id)}
-                                    className="px-3 py-1 rounded-lg text-xs font-bold bg-purple-600 text-white hover:bg-purple-700"
-                                  >
-                                    Save Changes
-                                  </button>
-                                </div>
+                                {confirmingEditAssignId === a.assignment_id ? (
+                                  <div className="p-2.5 rounded-lg bg-purple-50 border border-purple-200 flex flex-wrap items-center justify-between gap-2">
+                                    <span className="text-[11px] font-semibold text-purple-900">
+                                      Confirm updating role to{' '}
+                                      <strong>
+                                        {assignableRoles.find((r) => r.role_id === editAssignRoleId)
+                                          ?.role_name || `Role #${editAssignRoleId}`}
+                                      </strong>
+                                      ?
+                                    </span>
+                                    <div className="flex items-center gap-2">
+                                      <button
+                                        type="button"
+                                        disabled={isUpdatingAssignment}
+                                        onClick={() => setConfirmingEditAssignId(null)}
+                                        className="px-2.5 py-1 rounded-lg text-xs text-slate-600 bg-white border border-slate-200 hover:bg-slate-50 cursor-pointer"
+                                      >
+                                        Cancel
+                                      </button>
+                                      <button
+                                        type="button"
+                                        disabled={isUpdatingAssignment}
+                                        onClick={() => handleSaveEditAssignment(a.assignment_id)}
+                                        className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-bold bg-purple-600 text-white hover:bg-purple-700 disabled:opacity-50 cursor-pointer"
+                                      >
+                                        {isUpdatingAssignment ? (
+                                          <>
+                                            <Loader2 className="w-3 h-3 animate-spin" />
+                                            <span>Confirming Change…</span>
+                                          </>
+                                        ) : (
+                                          <>
+                                            <Check className="w-3 h-3" />
+                                            <span>Confirm Change</span>
+                                          </>
+                                        )}
+                                      </button>
+                                    </div>
+                                  </div>
+                                ) : (
+                                  <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <span className="text-[11px] text-amber-700 font-medium">
+                                      Not saved yet — click Save Changes to confirm.
+                                    </span>
+                                    <div className="flex justify-end gap-2">
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setConfirmingEditAssignId(null);
+                                          setEditingAssignmentId(null);
+                                        }}
+                                        className="px-3 py-1 rounded-lg text-xs text-slate-600 hover:bg-slate-100 cursor-pointer"
+                                      >
+                                        Cancel
+                                      </button>
+                                      <button
+                                        type="button"
+                                        disabled={isUpdatingAssignment}
+                                        onClick={() => handleSaveEditAssignment(a.assignment_id)}
+                                        className="px-3 py-1 rounded-lg text-xs font-bold bg-purple-600 text-white hover:bg-purple-700 cursor-pointer"
+                                      >
+                                        Save Changes
+                                      </button>
+                                    </div>
+                                  </div>
+                                )}
                               </div>
                             ) : (
                               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
@@ -1085,6 +1221,7 @@ export const RolesPermissionsManager: React.FC<RolesPermissionsManagerProps> = (
                                     <button
                                       type="button"
                                       onClick={() => {
+                                        setConfirmingEditAssignId(null);
                                         setEditingAssignmentId(a.assignment_id);
                                         setEditAssignRoleId(Number(a.role_id));
                                         setEditAssignDirId(Number(a.directory_id));
