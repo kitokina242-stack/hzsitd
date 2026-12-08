@@ -506,7 +506,7 @@ export const HZSITDLoaderLogo: React.FC<HZSITDLoaderLogoProps> = ({
                 style={{ fontFamily: "'Elegant', Georgia, serif", fontSize: '13.5px' }}
                 className="block text-slate-900 font-normal whitespace-nowrap tracking-wide"
               >
-                Hadiya Zone Science
+                Hadiya Zone Innovation
               </span>
             </div>
             <div className="overflow-hidden leading-snug mt-0.5">
@@ -514,7 +514,7 @@ export const HZSITDLoaderLogo: React.FC<HZSITDLoaderLogoProps> = ({
                 style={{ fontFamily: "'Elegant', Georgia, serif", fontSize: '13.5px' }}
                 className="block text-slate-900 font-normal whitespace-nowrap tracking-wide"
               >
-                and Information Technology Dept
+                and Technology Department
               </span>
             </div>
           </div>
@@ -532,7 +532,7 @@ export const HZSITDLoaderLogo: React.FC<HZSITDLoaderLogoProps> = ({
                 style={{ fontFamily: "'LogaDisplay', Nyala, sans-serif", fontSize: '13.5px' }}
                 className="block text-slate-900 font-normal whitespace-nowrap tracking-normal"
               >
-                ሃዲያ ዞን ሳይንስና
+                ሃዲያ ዞን ኢኖቬሽንና
               </span>
             </div>
             <div className="overflow-hidden leading-snug mt-0.5">
@@ -540,7 +540,7 @@ export const HZSITDLoaderLogo: React.FC<HZSITDLoaderLogoProps> = ({
                 style={{ fontFamily: "'LogaDisplay', Nyala, sans-serif", fontSize: '13.5px' }}
                 className="block text-slate-900 font-normal whitespace-nowrap tracking-normal"
               >
-                ኢንፎርሜሽን ቴክኖሎጂ መምሪያ
+                ቴክኖሎጂ መምሪያ
               </span>
             </div>
           </div>

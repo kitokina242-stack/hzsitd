@@ -130,7 +130,7 @@ function VerifyContent() {
             </div>
             <div>
               <div className="text-sm font-bold tracking-tight text-slate-900">HZSITD Public Verification Service</div>
-              <div className="text-[11px] text-slate-500">Hadiya Zone Science &amp; IT Department</div>
+              <div className="text-[11px] text-slate-500">Hadiya Zone Innovation and Technology Department</div>
             </div>
           </div>
           <Link

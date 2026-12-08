@@ -25,7 +25,7 @@ const DEFAULT_ANNOUNCEMENTS: Announcement[] = [
   {
     announcement_id: 1,
     title: 'Public Launch of Official Electronic Letter Management Portal',
-    content: 'The Hadiya Zone Science & IT Department has inaugurated the centralized digital correspondence portal across all zonal woredas and city administrations.',
+    content: 'The Hadiya Zone Innovation and Technology Department has inaugurated the centralized digital correspondence portal across all zonal woredas and city administrations.',
     status: 'published',
     published_at: new Date(Date.now() - 86400000 * 2).toISOString(),
     created_at: new Date(Date.now() - 86400000 * 3).toISOString()

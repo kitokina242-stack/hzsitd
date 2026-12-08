@@ -48,7 +48,7 @@ function buildLetterheadHtml(owningDirectoryName?: string): string {
   const dirHtml = dir
     ? `<div class="hzsitd-letterhead-dir">${escapeHtml(dir)}</div>`
     : '';
-  return `<div class="hzsitd-letterhead"><div class="hzsitd-letterhead-am">በማዕከላዊ ኢትዮጵያ ክልል መንግስት • የሀዲያ ዞን ሳይንስና ኢንፎርሜሽን ቴክኖሎጂ መምሪያ</div><div class="hzsitd-letterhead-en">Central Ethiopia Regional State • Hadiya Zone Science &amp; Information Technology Department</div>${dirHtml}</div>`;
+  return `<div class="hzsitd-letterhead"><div class="hzsitd-letterhead-am">በማዕከላዊ ኢትዮጵያ ክልል መንግስት • የሀዲያ ዞን ኢኖቬሽንና ቴክኖሎጂ መምሪያ</div><div class="hzsitd-letterhead-en">Central Ethiopia Regional State • Hadiya Zone Innovation and Technology Department</div>${dirHtml}</div>`;
 }
 
 function injectLetterheadIfMissing(html: string, data: TemplateData): string {
@@ -141,8 +141,8 @@ export const DEFAULT_TEMPLATE = `<!DOCTYPE html>
 </style></head>
 <body><div class="page">
   <div class="hzsitd-letterhead">
-    <div class="hzsitd-letterhead-am">በማዕከላዊ ኢትዮጵያ ክልል መንግስት • የሀዲያ ዞን ሳይንስና ኢንፎርሜሽን ቴክኖሎጂ መምሪያ</div>
-    <div class="hzsitd-letterhead-en">Central Ethiopia Regional State • Hadiya Zone Science &amp; Information Technology Department</div>
+    <div class="hzsitd-letterhead-am">በማዕከላዊ ኢትዮጵያ ክልል መንግስት • የሀዲያ ዞን ኢኖቬሽንና ቴክኖሎጂ መምሪያ</div>
+    <div class="hzsitd-letterhead-en">Central Ethiopia Regional State • Hadiya Zone Innovation and Technology Department</div>
     {{#owning_directory_name}}<div class="hzsitd-letterhead-dir">{{owning_directory_name}}</div>{{/owning_directory_name}}
   </div>
   <div class="meta"><div><b>ቁጥር፦</b> {{tracking_number}}</div><div><b>ቀን፦</b> {{letter_date_et}}</div></div>

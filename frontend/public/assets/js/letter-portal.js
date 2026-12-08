@@ -2330,7 +2330,7 @@
             <div class="letterhead-top">
               <div class="letterhead-title-amharic">በኢትዮጵያ ፌዴራላዊ ዲሞክራሲያዊ ሪፐብሊክ የሀዲያ ዞን አስተዳደር</div>
               <div class="letterhead-title-en">HADIYA ZONE ADMINISTRATION — REGIONAL GOVERNMENT</div>
-              <div class="letterhead-dept-en mt-1">SCIENCE &amp; INFORMATION TECHNOLOGY DEPARTMENT</div>
+              <div class="letterhead-dept-en mt-1">INNOVATION AND TECHNOLOGY DEPARTMENT</div>
               <small class="text-muted d-block mt-1">P.O. Box 114, Hossana, Ethiopia | Tel: +251-46-555-0100 | Email: info@hzsitd.gov.et</small>
             </div>
 
@@ -2468,7 +2468,7 @@
                     <div class="letterhead-top">
                       <div class="letterhead-title-amharic">በኢትዮጵያ ፌዴራላዊ ዲሞክራሲያዊ ሪፐብሊክ የሀዲያ ዞን አስተዳደር</div>
                       <div class="letterhead-title-en">HADIYA ZONE ADMINISTRATION — REGIONAL GOVERNMENT</div>
-                      <div class="letterhead-dept-en mt-1">SCIENCE &amp; INFORMATION TECHNOLOGY DEPARTMENT</div>
+                      <div class="letterhead-dept-en mt-1">INNOVATION AND TECHNOLOGY DEPARTMENT</div>
                       <small class="text-muted d-block mt-1">P.O. Box 114, Hossana, Ethiopia | Tel: +251-46-555-0100 | Email: info@hzsitd.gov.et</small>
                     </div>
 
@@ -2709,7 +2709,7 @@
                 <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
               </div>
               <div class="modal-body p-4">
-                <p class="text-muted mb-3">You are officially endorsing this letter on behalf of <strong>Hadiya Zone Science &amp; IT Department</strong>.</p>
+                <p class="text-muted mb-3">You are officially endorsing this letter on behalf of <strong>Hadiya Zone Innovation and Technology Department</strong>.</p>
                 
                 <!-- Signature Mode Radios -->
                 <div class="mb-3">

@@ -279,7 +279,7 @@ export const ComposeModal: React.FC<ComposeModalProps> = ({
                 <p className="text-[11px] text-slate-500">
                   {lookups.senderName
                     ? `Sending as ${lookups.senderName}${lookups.senderDirectoryName ? ` · ${lookups.senderDirectoryName}` : ''}`
-                    : 'Hadiya Zone Science & Information Technology Department'}
+                    : 'Hadiya Zone Innovation and Technology Department'}
                 </p>
               </div>
             </div>

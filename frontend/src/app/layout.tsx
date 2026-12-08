@@ -21,7 +21,7 @@ const instrumentSerif = Instrument_Serif({
 
 export const metadata: Metadata = {
   title: 'HZSITD — Official Paperless Letter & Correspondence Portal',
-  description: 'Hadiya Zone Science & Information Technology Department Official Digital Workflow, Approval, and QR Letter Verification System',
+  description: 'Hadiya Zone Innovation and Technology Department Official Digital Workflow, Approval, and QR Letter Verification System',
   other: {
     'color-scheme': 'light',
     'darkreader-lock': 'true',

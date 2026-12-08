@@ -89,7 +89,7 @@ export const LoginPage: React.FC = () => {
               Command Center & Letter Portal
             </h1>
             <p className="text-xs text-slate-500 mt-0.5">
-              Hadiya Zone Science & Information Technology Department
+              Hadiya Zone Innovation and Technology Department
             </p>
           </div>
 
@@ -266,7 +266,7 @@ export const LoginPage: React.FC = () => {
 
         {/* Footer Copyright */}
         <p className="text-center text-[11px] text-slate-400 mt-6">
-          © 2025 Hadiya Zone Science & Information Technology Department. All rights reserved.
+          © 2025 Hadiya Zone Innovation and Technology Department. All rights reserved.
         </p>
       </div>
     </div>
