@@ -22,7 +22,11 @@ export const NotificationDropdown: React.FC = () => {
   const socketNotifications = useAppSelector((state) => state.message.notifications);
 
   const skipFetch = !isAuthenticated || !token || token.startsWith('mock-token-');
-  const { data: remoteNotifData } = useGetNotificationsQuery(undefined, { skip: skipFetch });
+  const { data: remoteNotifData } = useGetNotificationsQuery(undefined, {
+    skip: skipFetch,
+    pollingInterval: skipFetch || isConnected ? 0 : 15000,
+    skipPollingIfUnfocused: true,
+  });
   const [markAllBackendRead] = useMarkAllNotificationsReadMutation();
   const [markOneBackendRead] = useMarkNotificationReadMutation();
 

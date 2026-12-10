@@ -7,6 +7,8 @@ export interface GetLettersParams {
   priority?: string;
   direction?: string;
   search?: string;
+  owning_directory_id?: number;
+  received_directory_id?: number;
   page?: number;
   limit?: number;
 }
@@ -151,6 +153,12 @@ export const letterApi = apiSlice.injectEndpoints({
         if (params?.priority) queryParams.set('priority', params.priority);
         if (params?.direction) queryParams.set('direction', params.direction);
         if (params?.search) queryParams.set('q', params.search);
+        if (params?.owning_directory_id) {
+          queryParams.set('owning_directory_id', String(params.owning_directory_id));
+        }
+        if (params?.received_directory_id) {
+          queryParams.set('received_directory_id', String(params.received_directory_id));
+        }
         if (params?.page) queryParams.set('page', String(params.page));
         if (params?.limit) queryParams.set('limit', String(params.limit));
         const qs = queryParams.toString();
@@ -258,7 +266,7 @@ export const letterApi = apiSlice.injectEndpoints({
         method: 'POST',
         body,
       }),
-      invalidatesTags: ['Letters', 'Stats'],
+      invalidatesTags: ['Letters', { type: 'Letter', id: 'LIST' }, 'Stats', 'Notifications', 'Audit'],
     }),
 
     receiveLetter: builder.mutation<{ success: boolean; message: string; data?: any }, number>({
@@ -266,7 +274,14 @@ export const letterApi = apiSlice.injectEndpoints({
         url: `/letters/${letterId}/receive`,
         method: 'POST',
       }),
-      invalidatesTags: (_result, _error, id) => ['Letters', 'Stats', { type: 'Letter', id }],
+      invalidatesTags: (_result, _error, id) => [
+        'Letters',
+        { type: 'Letter', id: 'LIST' },
+        'Stats',
+        'Notifications',
+        'Audit',
+        { type: 'Letter', id },
+      ],
     }),
 
     archiveLetter: builder.mutation<{ success: boolean; message: string; data?: any }, number>({
@@ -274,7 +289,13 @@ export const letterApi = apiSlice.injectEndpoints({
         url: `/letters/${letterId}/archive`,
         method: 'POST',
       }),
-      invalidatesTags: (_result, _error, id) => ['Letters', 'Stats', { type: 'Letter', id }],
+      invalidatesTags: (_result, _error, id) => [
+        'Letters',
+        { type: 'Letter', id: 'LIST' },
+        'Stats',
+        'Audit',
+        { type: 'Letter', id },
+      ],
     }),
 
     closeLetter: builder.mutation<{ success: boolean; message: string; data?: any }, number>({
@@ -282,7 +303,14 @@ export const letterApi = apiSlice.injectEndpoints({
         url: `/letters/${letterId}/close`,
         method: 'POST',
       }),
-      invalidatesTags: (_result, _error, id) => ['Letters', 'Stats', { type: 'Letter', id }],
+      invalidatesTags: (_result, _error, id) => [
+        'Letters',
+        { type: 'Letter', id: 'LIST' },
+        'Stats',
+        'Notifications',
+        'Audit',
+        { type: 'Letter', id },
+      ],
     }),
 
     uploadFile: builder.mutation<

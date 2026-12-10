@@ -8,12 +8,18 @@ import { apiSlice } from '@/store/apiSlice';
 import { logout } from '@/modules/authmodule/features/authSlice';
 import {
   useGetLettersQuery,
+  useGetInboxLettersQuery,
+  useGetOutboxLettersQuery,
   useExecuteLetterActionMutation,
   WorkflowAction,
 } from '../services/letterApi';
 import { useGetDirectoriesQuery, useGetMeQuery, useGetUsersQuery } from '@/modules/authmodule/services/authApi';
+import { useGetDirectoryUsersQuery } from '@/modules/directories/services/directoryApi';
+import { getApiError, useLtrGetRecipientsQuery } from '../services/letters.api';
 import { hasPermission, hasAnyPermission } from '@/modules/authmodule/utils/permissions';
 import { SidebarNav } from '../components/SidebarNav';
+import { GlobalSearchBar } from '../components/GlobalSearchBar';
+import { useToast } from '@/components/ToastProvider';
 import {
   useGetRoleAssignmentsQuery,
   useGetRolesListQuery,
@@ -82,6 +88,7 @@ import {
   LogOut,
   MessageSquare,
   Key,
+  Loader2,
 } from 'lucide-react';
 
 export type NavKey =
@@ -154,6 +161,7 @@ export const LetterDashboardLayout: React.FC = () => {
   const authToken = useAppSelector((state) => state.auth.token);
   const isSocketConnected = useAppSelector((state) => state.message.isConnected);
   const dispatch = useAppDispatch();
+  const toast = useToast();
 
   useEffect(() => {
     setHasMounted(true);
@@ -181,14 +189,15 @@ export const LetterDashboardLayout: React.FC = () => {
 
   const [currentNav, setCurrentNav] = useState<NavKey>('dashboard');
   const [selectedDirId, setSelectedDirId] = useState<number | null>(null);
+  const [dirFilterMode, setDirFilterMode] = useState<'all' | 'sent' | 'received'>('all');
   const [selectedLetterId, setSelectedLetterId] = useState<number | null>(null);
   const [fullDocLetterId, setFullDocLetterId] = useState<number | null>(null);
   const [fullDocTab, setFullDocTab] = useState<'document' | 'pdf' | 'attachments' | 'timeline' | 'minutes'>('document');
   const [isComposeOpen, setIsComposeOpen] = useState(false);
   const [composeInitialSubject, setComposeInitialSubject] = useState('');
-  const [searchQuery, setSearchQuery] = useState('');
   const [isProfileModalOpen, setIsProfileModalOpen] = useState(false);
   const [isMessagingDrawerOpen, setIsMessagingDrawerOpen] = useState(false);
+  const [quickActionBusyKey, setQuickActionBusyKey] = useState<string | null>(null);
 
   const [assignModalLetter, setAssignModalLetter] = useState<Letter | null>(null);
   const [assignModalMode, setAssignModalMode] = useState<'assign_directory' | 'delegate_officer'>('assign_directory');
@@ -313,26 +322,84 @@ export const LetterDashboardLayout: React.FC = () => {
   useEffect(() => {
     setCurrentNav('dashboard');
     setSelectedDirId(null);
+    setDirFilterMode('all');
   }, [currentUser?.id, currentUser?.username]);
 
   const shouldSkipQueries = !isClientReady || !isAuthenticated;
+  const fallbackPollingMs = shouldSkipQueries || isSocketConnected ? 0 : 12000;
+  const ownDirId = currentUser?.directory_id ? Number(currentUser.directory_id) : null;
+  const isOrgWideUsers = isAdminRole || activeRole === 'Department Head';
+
   useGetMeQuery(undefined, {
     skip: shouldSkipQueries || Boolean(authToken?.startsWith('mock-token-')),
   });
   const { data: lettersData, isLoading: isLettersLoading } = useGetLettersQuery(
     {
-      tab: currentNav === 'inbox' ? 'inbox' : currentNav === 'sent' ? 'sent' : currentNav === 'drafts' ? 'drafts' : currentNav === 'archived' ? 'archived' : 'all',
-      search: searchQuery,
+      tab:
+        currentNav === 'inbox'
+          ? 'inbox'
+          : currentNav === 'sent'
+          ? 'sent'
+          : currentNav === 'drafts'
+          ? 'drafts'
+          : currentNav === 'archived'
+          ? 'archived'
+          : 'all',
     },
-    { skip: shouldSkipQueries }
+    {
+      skip: shouldSkipQueries,
+      pollingInterval: fallbackPollingMs,
+      skipPollingIfUnfocused: true,
+    }
+  );
+  const { data: dirScopedData, isFetching: isDirScopedFetching } = useGetLettersQuery(
+    {
+      owning_directory_id:
+        dirFilterMode === 'sent' && selectedDirId ? selectedDirId : undefined,
+      received_directory_id:
+        dirFilterMode === 'received' && selectedDirId ? selectedDirId : undefined,
+    },
+    {
+      skip:
+        shouldSkipQueries ||
+        currentNav !== 'directory' ||
+        selectedDirId === null ||
+        dirFilterMode === 'all',
+      pollingInterval: fallbackPollingMs,
+      skipPollingIfUnfocused: true,
+    }
+  );
+  const { data: inboxLettersData } = useGetInboxLettersQuery(
+    { limit: 100 },
+    {
+      skip: shouldSkipQueries,
+      pollingInterval: fallbackPollingMs,
+      skipPollingIfUnfocused: true,
+    }
+  );
+  const { data: outboxLettersData } = useGetOutboxLettersQuery(
+    { limit: 100 },
+    {
+      skip: shouldSkipQueries,
+      pollingInterval: fallbackPollingMs,
+      skipPollingIfUnfocused: true,
+    }
   );
   const { data: dirsData } = useGetDirectoriesQuery(undefined, { skip: shouldSkipQueries });
-  const { data: usersData } = useGetUsersQuery(undefined, { skip: shouldSkipQueries });
+  const { data: usersData } = useGetUsersQuery(undefined, {
+    skip: shouldSkipQueries || !isOrgWideUsers,
+  });
+  const { data: dirUsersData } = useGetDirectoryUsersQuery(ownDirId as number, {
+    skip: shouldSkipQueries || isOrgWideUsers || !ownDirId,
+  });
+  const { data: recipientsLookupData } = useLtrGetRecipientsQuery('', {
+    skip: shouldSkipQueries,
+  });
   const { data: rolesListData } = useGetRolesListQuery(undefined, {
-    skip: shouldSkipQueries || (!canAccessRoles && !canAccessUsers),
+    skip: shouldSkipQueries || (!canAccessRoles && !isAdminRole),
   });
   const { data: roleAssignmentsData } = useGetRoleAssignmentsQuery(undefined, {
-    skip: shouldSkipQueries || (!canAccessRoles && !canAccessUsers),
+    skip: shouldSkipQueries || (!canAccessRoles && !isAdminRole),
   });
   const { data: auditSummaryData } = useGetAuditLogsQuery(
     { limit: 1 },
@@ -352,23 +419,60 @@ export const LetterDashboardLayout: React.FC = () => {
   }, []);
 
   const allLetters = lettersData?.letters || lettersData?.data || [];
+  const currentUserId = currentUser?.id ?? currentUser?.user_id ?? null;
+
+  const inboxLetters = useMemo(() => {
+    const remoteInbox = inboxLettersData?.data || [];
+    const inboxIds = new Set(remoteInbox.map((l) => l.id));
+    return allLetters.filter((l) => {
+      if (inboxIds.has(l.id)) return true;
+      if (l.direction === 'INCOMING') return true;
+      if (currentUserId && Number(l.assigned_officer_id ?? l.received_by) === Number(currentUserId)) {
+        return Number(l.created_by ?? l.sender_id) !== Number(currentUserId);
+      }
+      if (ownDirId && Number(l.recipient_directory_id) === ownDirId) {
+        return Number(l.sender_directory_id) !== ownDirId;
+      }
+      return false;
+    });
+  }, [allLetters, inboxLettersData?.data, currentUserId, ownDirId]);
+
+  const sentLetters = useMemo(() => {
+    const remoteOutbox = outboxLettersData?.data || [];
+    const outboxIds = new Set(remoteOutbox.map((l) => l.id));
+    return allLetters.filter((l) => {
+      if (l.status === 'Draft') return false;
+      if (outboxIds.has(l.id)) return true;
+      if (currentUserId && Number(l.created_by ?? l.sender_id) === Number(currentUserId)) {
+        return true;
+      }
+      if (ownDirId && Number(l.sender_directory_id) === ownDirId) {
+        return true;
+      }
+      return false;
+    });
+  }, [allLetters, outboxLettersData?.data, currentUserId, ownDirId]);
+
   const stats = useMemo(
     () => ({
       totalLetters: allLetters.length,
-      inboxCount: allLetters.filter((l) => l.direction === 'INCOMING').length,
-      sentCount: allLetters.filter((l) => l.direction === 'OUTGOING' && l.status !== 'Draft').length,
-      pendingCount: allLetters.filter((l) => l.status === 'Under Review' || l.status === 'Pending Department Head').length,
-      urgentLetters: allLetters.filter((l) => l.priority === 'Urgent' || l.priority === 'Confidential').length,
+      inboxCount: inboxLetters.length,
+      sentCount: sentLetters.length,
+      pendingCount: allLetters.filter(
+        (l) => l.status === 'Under Review' || l.status === 'Pending Department Head'
+      ).length,
+      urgentLetters: allLetters.filter(
+        (l) => l.priority === 'Urgent' || l.priority === 'Confidential'
+      ).length,
       archivedLetters: allLetters.filter((l) => l.status === 'Archived').length,
     }),
-    [allLetters]
+    [allLetters, inboxLetters.length, sentLetters.length]
   );
   const directories = useMemo(
     () => mergeDirectories(dirsData?.directories || dirsData?.data),
     [dirsData, dirsUpdateTick]
   );
   const allStaffUsers: User[] = useMemo(() => {
-    const rawUsers = usersData?.users || usersData?.data || [];
     const rolesById = new Map<number, string>(
       (rolesListData?.data || []).map((r) => [Number(r.role_id), r.role_name])
     );
@@ -381,28 +485,76 @@ export const LetterDashboardLayout: React.FC = () => {
         });
       }
     });
+    const recipientsById = new Map(
+      (recipientsLookupData || []).map((r) => [Number(r.user_id), r])
+    );
 
-    return rawUsers.map((u) => {
+    const rawUsers: any[] = isOrgWideUsers
+      ? usersData?.users || usersData?.data || []
+      : dirUsersData?.data && dirUsersData.data.length > 0
+      ? dirUsersData.data
+      : (recipientsLookupData || [])
+          .filter((r) => ownDirId != null && Number(r.directory_id) === Number(ownDirId))
+          .map((r) => ({
+            user_id: r.user_id,
+            full_name: r.full_name,
+            email: r.email,
+            role_name: r.role_name,
+            directory_id: r.directory_id,
+            directory_name: r.directory_name,
+          }));
+
+    return rawUsers.map((u: any) => {
       const uid = Number(u.user_id ?? u.id);
       const assign = assignByUser.get(uid);
-      const roleName = assign ? rolesById.get(assign.role_id) : undefined;
-      if (!roleName) return u;
-      const lower = roleName.toLowerCase();
-      const mappedRole: UserRole = lower.includes('admin')
+      const recipientMeta = recipientsById.get(uid);
+      const roleName =
+        u.role_name ||
+        (uid === Number(currentUserId) && !isAdminRole ? activeRole : undefined) ||
+        (assign ? rolesById.get(assign.role_id) : undefined) ||
+        recipientMeta?.role_name ||
+        (uid === Number(currentUserId) ? activeRole : undefined);
+
+      const lower = (roleName || '').toLowerCase();
+      const mappedRole: UserRole = !roleName
+        ? (u.role || 'Officer')
+        : lower.includes('admin')
         ? 'System Admin'
         : lower.includes('head')
         ? 'Department Head'
         : lower.includes('director') || lower.includes('lead')
         ? 'Directory Lead'
         : 'Officer';
+
+      const resolvedDirId =
+        u.directory_id ?? assign?.directory_id ?? recipientMeta?.directory_id ?? (!isOrgWideUsers ? ownDirId ?? undefined : undefined);
+
       return {
         ...u,
+        id: uid,
+        user_id: uid,
+        full_name:
+          u.full_name || `${u.first_name || ''} ${u.last_name || ''}`.trim() || u.email,
+        username: u.username || (u.email || '').split('@')[0],
         role: mappedRole,
-        position_title: roleName,
-        directory_id: u.directory_id ?? assign?.directory_id,
+        position_title: u.position_title || roleName || mappedRole,
+        directory_id: resolvedDirId,
+        directory_name:
+          u.directory_name || recipientMeta?.directory_name || u.directory_name,
       };
     });
-  }, [usersData?.users, usersData?.data, rolesListData?.data, roleAssignmentsData?.data]);
+  }, [
+    isOrgWideUsers,
+    usersData?.users,
+    usersData?.data,
+    dirUsersData?.data,
+    rolesListData?.data,
+    roleAssignmentsData?.data,
+    recipientsLookupData,
+    currentUserId,
+    activeRole,
+    ownDirId,
+  ]);
 
   // Filtered queues
   const awaitingEndorsement = allLetters.filter(
@@ -451,10 +603,15 @@ export const LetterDashboardLayout: React.FC = () => {
   );
 
   const handleQuickAction = async (id: number, action: WorkflowAction, notes?: string) => {
+    const busyKey = `${id}:${action}`;
+    setQuickActionBusyKey(busyKey);
     try {
       await executeAction({ id, action, notes }).unwrap();
+      toast.success('Letter action completed.');
     } catch (err) {
-      console.error('Quick action failed:', err);
+      toast.error(getApiError(err).message || 'Could not complete action.');
+    } finally {
+      setQuickActionBusyKey(null);
     }
   };
 
@@ -464,68 +621,76 @@ export const LetterDashboardLayout: React.FC = () => {
   let pageSubtitle = '';
 
   if (currentNav === 'inbox') {
-    viewLetters = allLetters.filter((l) => l.direction === 'INCOMING');
+    viewLetters = inboxLetters;
     pageTitle = 'Inbox';
-    pageSubtitle = 'Incoming correspondence and received letters.';
+    pageSubtitle = 'Incoming letters sent to you or your department.';
   } else if (currentNav === 'sent') {
-    viewLetters = allLetters.filter((l) => l.direction === 'OUTGOING' && l.status !== 'Draft');
+    viewLetters = sentLetters;
     pageTitle = 'Sent Letters';
-    pageSubtitle = 'All dispatched correspondence and sent letters.';
+    pageSubtitle = 'Letters sent by you or your department.';
   } else if (currentNav === 'drafts') {
     viewLetters = allLetters.filter((l) => l.status === 'Draft');
     pageTitle = 'Drafts';
-    pageSubtitle = 'Unpublished drafts in progress awaiting review or dispatch.';
+    pageSubtitle = 'Saved letter drafts awaiting review or dispatch.';
   } else if (currentNav === 'archived') {
     viewLetters = allLetters.filter(
       (l) => l.status === 'Dispatched' || l.status === 'Completed' || l.status === 'Archived'
     );
     pageTitle = 'Archive';
-    pageSubtitle = 'Historical and completed records.';
+    pageSubtitle = 'Completed and archived letter records.';
   } else if (currentNav === 'endorsements') {
     viewLetters = awaitingEndorsement;
     pageTitle = 'Pending Approvals';
-    pageSubtitle = 'Letters awaiting executive seal and signature.';
+    pageSubtitle = 'Letters awaiting final signature.';
   } else if (currentNav === 'clearance') {
     viewLetters = subordinateQueue;
     pageTitle = 'Pending Approvals';
-    pageSubtitle = 'Draft memos and letters from officers awaiting your review.';
+    pageSubtitle = 'Draft letters from officers awaiting your review.';
   } else if (currentNav === 'directives') {
     viewLetters = assignedDirectives;
     pageTitle = 'Inbox';
-    pageSubtitle = 'Directives and letters assigned to you.';
+    pageSubtitle = 'Letters and tasks assigned to you.';
   } else if (currentNav === 'directory' && selectedDirId) {
-    viewLetters = allLetters.filter(
-      (l) => l.sender_directory_id === selectedDirId || l.recipient_directory_id === selectedDirId
-    );
+    if (dirFilterMode === 'sent') {
+      viewLetters = dirScopedData?.letters || dirScopedData?.data || [];
+    } else if (dirFilterMode === 'received') {
+      viewLetters = dirScopedData?.letters || dirScopedData?.data || [];
+    } else {
+      viewLetters = allLetters.filter(
+        (l) => l.sender_directory_id === selectedDirId || l.recipient_directory_id === selectedDirId
+      );
+    }
     const dir = directories.find((d) => d.id === selectedDirId);
-    pageTitle = dir ? `${dir.name} — Directory Ledger` : 'Directory Correspondence';
+    pageTitle = dir ? `${dir.name} — Department Letters` : 'Department Letters';
     pageSubtitle = dir
-      ? `All official correspondence involving the ${dir.name} (${dir.code}) directory · ${dir.amharic_name || ''}`
+      ? `Letters involving ${dir.name} (${dir.code})${dir.amharic_name ? ` · ${dir.amharic_name}` : ''}`
       : '';
   } else if (currentNav === 'directories') {
-    pageTitle = 'Organizational Directorate Architecture';
-    pageSubtitle = 'Official administrative departments and zonal directorates.';
+    pageTitle = 'Departments & Directorates';
+    pageSubtitle = 'Organization structure and official departments.';
   } else if (currentNav === 'users') {
-    pageTitle = 'Personnel Directory & RBAC Clearance';
-    pageSubtitle = 'Manage civil servants, role permissions, approval states, and zonal credentials.';
+    pageTitle = isOrgWideUsers ? 'Staff Accounts & Access Control' : 'Department Staff';
+    pageSubtitle = isOrgWideUsers
+      ? 'Manage user accounts, role permissions, approval status, and credentials.'
+      : `Staff members assigned to ${currentUser?.directory_name || 'your department'}.`;
   } else if (currentNav === 'audit') {
-    pageTitle = 'System-Wide Cryptographic Audit Trail';
-    pageSubtitle = 'Immutable government ledger recording all digital seals, minutes, and operations.';
+    pageTitle = 'Activity & Audit Log';
+    pageSubtitle = 'Record of letter actions, approvals, and user changes.';
   } else if (currentNav === 'stamps') {
-    pageTitle = 'Official Stamps & Departmental Seals';
-    pageSubtitle = 'Manage authenticated zonal stamps, directorate seals, and cryptographic emblems.';
+    pageTitle = 'Official Stamps & Seals';
+    pageSubtitle = 'Manage official department stamps and seal images.';
   } else if (currentNav === 'signatures') {
-    pageTitle = 'Signatures & Cryptographic Keys';
-    pageSubtitle = 'Manage authenticated officer signatures, digital certificates, and endorsement tokens.';
+    pageTitle = 'Digital Signatures';
+    pageSubtitle = 'Manage personal signatures used to sign official letters.';
   } else if (currentNav === 'templates') {
-    pageTitle = 'Official Letterhead & Document Templates';
-    pageSubtitle = 'Standardized government stationery, ministerial circular formats, and presets.';
+    pageTitle = 'Letter Templates';
+    pageSubtitle = 'Manage reusable letterhead layouts and document formats.';
   } else if (currentNav === 'roles') {
-    pageTitle = 'Role-Based Access Control (RBAC) & Permissions';
-    pageSubtitle = 'Configure system authorization matrix, granular privileges, and administrative policies.';
+    pageTitle = 'Roles & Permissions';
+    pageSubtitle = 'Configure system roles, permissions, and staff assignments.';
   } else if (currentNav === 'settings') {
-    pageTitle = 'Public Website & Portal CMS';
-    pageSubtitle = 'Manage public notices, citizen FAQs, and review incoming contact inquiries.';
+    pageTitle = 'Public Website & FAQs';
+    pageSubtitle = 'Manage public notices, FAQs, and contact inquiries.';
   }
 
   const selectedDir = directories.find((d) => d.id === selectedDirId);
@@ -582,6 +747,7 @@ export const LetterDashboardLayout: React.FC = () => {
               }
               setCurrentNav(nav);
               setSelectedDirId(dirId);
+              setDirFilterMode('all');
             }}
             onCreateSignature={() => {
               setCurrentNav('signatures');
@@ -597,7 +763,7 @@ export const LetterDashboardLayout: React.FC = () => {
             currentUser={currentUser}
             directories={directories}
             counts={{
-              inbox: incomingMinisterial.length,
+              inbox: inboxLetters.length,
               sent: stats?.sentCount || 0,
               endorsements: awaitingEndorsement.length,
               clearance: subordinateQueue.length,
@@ -651,20 +817,26 @@ export const LetterDashboardLayout: React.FC = () => {
 
           {/* Right Topbar Actions */}
           <div className="flex items-center gap-2.5 lg:gap-3 flex-shrink-0">
-            {/* Search Input with Ctrl K */}
-            <div className="relative w-48 xl:w-64">
-              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                placeholder="Search correspondence, IDs, officers..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full pl-9 pr-14 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-xs focus:ring-2 focus:ring-slate-900 focus:outline-none transition"
-              />
-              <kbd className="hidden xl:inline-block absolute right-2.5 top-1/2 -translate-y-1/2 text-[10px] font-mono font-bold bg-white border border-slate-200 px-1.5 py-0.5 rounded text-slate-400 shadow-2xl">
-                Ctrl K
-              </kbd>
-            </div>
+            <GlobalSearchBar
+              activeRole={activeRole}
+              ownDirectoryId={ownDirId}
+              currentUserId={currentUserId}
+              accessibleDirectories={directories}
+              onSelectLetter={(letterId) => {
+                setFullDocTab('document');
+                setFullDocLetterId(letterId);
+              }}
+              onSelectDirectory={(dirId) => {
+                setSelectedDirId(dirId);
+                setDirFilterMode('all');
+                setCurrentNav('directory');
+              }}
+              onSelectStaff={() => {
+                if (canAccessUsers) {
+                  setCurrentNav('users');
+                }
+              }}
+            />
 
             {/* Connection Status Indicator */}
             <div
@@ -778,31 +950,31 @@ export const LetterDashboardLayout: React.FC = () => {
                   {activeRole === 'Department Head' && (
                     <>
                       <MetricCard
-                        title="Awaiting Endorsement"
+                        title="Awaiting Signature"
                         value={awaitingEndorsement.length}
                         iconSrc="/animated-icons/wired-outline-3235-badge-ribbon-in-reveal.webp"
-                        trendText={awaitingEndorsement.length > 0 ? 'Official Action Required' : 'Queue Clear'}
+                        trendText={awaitingEndorsement.length > 0 ? 'Action Needed' : 'All Clear'}
                         trendType={awaitingEndorsement.length > 0 ? 'alert' : 'up'}
                       />
                       <MetricCard
-                        title="Ministerial Inbound"
-                        value={incomingMinisterial.length}
+                        title="Incoming Letters"
+                        value={inboxLetters.length}
                         iconSrc="/animated-icons/wired-outline-3090-mail-open-document-in-reveal.webp"
-                        trendText="Federal Directives"
+                        trendText="Received Mail"
                         trendType="live"
                       />
                       <MetricCard
-                        title="Zonal Correspondence"
+                        title="Total Letters"
                         value={stats?.totalLetters || allLetters.length}
                         iconSrc="/animated-icons/wired-outline-12-layers-in-reveal.webp"
-                        trendText={`Across ${directories.length} Active Directorate${directories.length === 1 ? '' : 's'}`}
+                        trendText={`Across ${directories.length} Active Department${directories.length === 1 ? '' : 's'}`}
                         trendType="up"
                       />
                       <MetricCard
-                        title="High-Priority Flagged"
+                        title="Urgent Letters"
                         value={stats?.urgentLetters || 0}
                         iconSrc="/animated-icons/wired-outline-1459-signboard-retro-in-reveal.webp"
-                        trendText="Time-Sensitive Mandates"
+                        trendText="Priority Items"
                         trendType="alert"
                       />
                     </>
@@ -811,21 +983,21 @@ export const LetterDashboardLayout: React.FC = () => {
                   {activeRole === 'Directory Lead' && (
                     <>
                       <MetricCard
-                        title="Subordinate Review Queue"
+                        title="Drafts to Review"
                         value={subordinateQueue.length}
                         iconSrc="/animated-icons/wired-outline-1933-hand-voting-in-reveal.webp"
-                        trendText={subordinateQueue.length > 0 ? 'Officer Drafts Awaiting Review' : 'Queue Clear'}
+                        trendText={subordinateQueue.length > 0 ? 'Waiting for Approval' : 'Nothing Pending'}
                         trendType={subordinateQueue.length > 0 ? 'alert' : 'up'}
                       />
                       <MetricCard
-                        title="Directives to Delegate"
+                        title="Letters to Assign"
                         value={leadDirectivesToDelegate.length}
                         iconSrc="/animated-icons/wired-outline-120-folder-in-reveal.webp"
-                        trendText="Executive Directives"
+                        trendText="Ready to Assign"
                         trendType="live"
                       />
                       <MetricCard
-                        title="Directory Records"
+                        title="Department Letters"
                         value={
                           allLetters.filter(
                             (l) =>
@@ -834,14 +1006,14 @@ export const LetterDashboardLayout: React.FC = () => {
                           ).length
                         }
                         iconSrc="/animated-icons/wired-outline-12-layers-in-reveal.webp"
-                        trendText={currentUser?.directory_name || 'Active Directory'}
+                        trendText={currentUser?.directory_name || 'Your Department'}
                         trendType="up"
                       />
                       <MetricCard
-                        title="Operational Officers"
-                        value={directoryOfficers.length || 1}
+                        title="Department Officers"
+                        value={directoryOfficers.length}
                         iconSrc="/animated-icons/wired-outline-63-home-in-reveal.webp"
-                        trendText="Ready for Assignment"
+                        trendText="Assigned Staff"
                         trendType="up"
                       />
                     </>
@@ -850,31 +1022,31 @@ export const LetterDashboardLayout: React.FC = () => {
                   {activeRole === 'Officer' && (
                     <>
                       <MetricCard
-                        title="Assigned Directives"
+                        title="Assigned Letters"
                         value={assignedDirectives.length}
                         iconSrc="/animated-icons/wired-outline-120-folder-in-reveal.webp"
-                        trendText={assignedDirectives.length > 0 ? 'Action Tasks Assigned' : 'No Pending Directives'}
+                        trendText={assignedDirectives.length > 0 ? 'Tasks Waiting' : 'No Open Tasks'}
                         trendType={assignedDirectives.length > 0 ? 'alert' : 'up'}
                       />
                       <MetricCard
-                        title="Drafts in Progress"
+                        title="My Drafts"
                         value={officerDrafts.length}
                         iconSrc="/animated-icons/wired-outline-245-file-pencil-in-reveal.webp"
-                        trendText="Active Preparations"
+                        trendText="In Progress"
                         trendType="live"
                       />
                       <MetricCard
-                        title="Returned for Revision"
+                        title="Needs Changes"
                         value={officerRevisions.length}
                         iconSrc="/animated-icons/wired-outline-1459-signboard-retro-in-reveal.webp"
-                        trendText={officerRevisions.length > 0 ? 'Supervisor Notes to Address' : 'Zero Revision Requests'}
+                        trendText={officerRevisions.length > 0 ? 'Returned with Notes' : 'None Returned'}
                         trendType={officerRevisions.length > 0 ? 'alert' : 'up'}
                       />
                       <MetricCard
-                        title="Dispatched &amp; Cleared"
+                        title="Sent & Completed"
                         value={officerCompleted.length}
                         iconSrc="/animated-icons/wired-outline-37-check-in-reveal.webp"
-                        trendText="Official Department Records"
+                        trendText="Your Letters"
                         trendType="up"
                       />
                     </>
@@ -883,31 +1055,31 @@ export const LetterDashboardLayout: React.FC = () => {
                   {activeRole === 'System Admin' && (
                     <>
                       <MetricCard
-                        title="Registered Personnel"
+                        title="Total Staff"
                         value={allStaffUsers.length}
                         iconSrc="/animated-icons/wired-outline-63-home-in-reveal.webp"
-                        trendText="Active User Accounts"
+                        trendText="User Accounts"
                         trendType="up"
                       />
                       <MetricCard
-                        title="Technological Directorates"
+                        title="Departments"
                         value={directories.length}
                         iconSrc="/animated-icons/wired-outline-120-folder-in-reveal.webp"
-                        trendText={`${directories.filter((d) => d.is_active !== false).length} Active on Server`}
+                        trendText={`${directories.filter((d) => d.is_active !== false).length} Active`}
                         trendType="up"
                       />
                       <MetricCard
-                        title="Cryptographic Records"
+                        title="Total Letters"
                         value={allLetters.length}
                         iconSrc="/animated-icons/wired-outline-3235-badge-ribbon-in-reveal.webp"
-                        trendText="SHA-256 Verified"
+                        trendText="Tracked Records"
                         trendType="live"
                       />
                       <MetricCard
-                        title="Audit Events Logged"
+                        title="Activity Logs"
                         value={auditSummaryData?.meta?.total ?? auditSummaryData?.data?.length ?? 0}
                         iconSrc="/animated-icons/wired-outline-12-layers-in-reveal.webp"
-                        trendText="Immutable Trail"
+                        trendText="System Events"
                         trendType="up"
                       />
                     </>
@@ -932,14 +1104,14 @@ export const LetterDashboardLayout: React.FC = () => {
                               unoptimized
                             />
                             <h2 className="text-base font-bold text-slate-900">
-                              Executive Endorsement &amp; Legal Seal Deck
+                              Letters Awaiting Signature
                             </h2>
                             <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-red-100 text-red-800">
                               {awaitingEndorsement.length} Pending Approval
                             </span>
                           </div>
                           <p className="text-xs text-slate-500">
-                            Outgoing letters approved by Directory Leads awaiting final executive digital signature, legal seal, and cryptographic dispatch.
+                            Outgoing letters approved by directors and ready for your final signature and dispatch.
                           </p>
                         </div>
                       </div>
@@ -955,9 +1127,9 @@ export const LetterDashboardLayout: React.FC = () => {
                               className="mx-auto"
                               unoptimized
                             />
-                            <h4 className="text-sm font-bold text-slate-900">All Submissions Fully Endorsed</h4>
+                            <h4 className="text-sm font-bold text-slate-900">All Letters Signed</h4>
                             <p className="text-xs text-slate-500 max-w-md mx-auto">
-                              No letters currently require executive clearance. Dispatched correspondence is safely archived in the departmental records.
+                              No letters are waiting for your signature right now. Sent letters appear in the archive.
                             </p>
                           </div>
                         ) : (
@@ -1007,12 +1179,13 @@ export const LetterDashboardLayout: React.FC = () => {
                                         <button
                                           type="button"
                                           onClick={() => setFullDocLetterId(l.id)}
-                                          className="px-2.5 py-1.5 rounded-lg border border-slate-200 text-slate-700 font-semibold hover:bg-slate-100 transition"
+                                          className="px-3 py-1.5 rounded-lg border border-slate-200 text-slate-700 font-semibold hover:bg-slate-100 transition cursor-pointer"
                                         >
-                                          Inspect
+                                          View
                                         </button>
                                         <button
                                           type="button"
+                                          disabled={quickActionBusyKey === `${l.id}:return_for_revision`}
                                           onClick={() =>
                                             handleQuickAction(
                                               l.id,
@@ -1020,23 +1193,31 @@ export const LetterDashboardLayout: React.FC = () => {
                                               'Returned for revisions by Department Head.'
                                             )
                                           }
-                                          className="px-2.5 py-1.5 rounded-lg bg-red-50 text-red-700 font-semibold hover:bg-red-100 transition border border-red-200"
+                                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-red-50 text-red-700 font-semibold hover:bg-red-100 transition border border-red-200 disabled:opacity-60 cursor-pointer"
                                         >
-                                          Return
+                                          {quickActionBusyKey === `${l.id}:return_for_revision` && (
+                                            <Loader2 className="w-3 h-3 animate-spin" />
+                                          )}
+                                          <span>Return</span>
                                         </button>
                                         <button
                                           type="button"
+                                          disabled={quickActionBusyKey === `${l.id}:endorse_and_sign`}
                                           onClick={() =>
                                             handleQuickAction(
                                               l.id,
                                               'endorse_and_sign',
-                                              'Officially signed and cryptographically sealed by Dr. Bezabih Alemu.'
+                                              `Signed and approved by ${currentUser?.full_name || 'Department Head'}.`
                                             )
                                           }
-                                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 text-white font-bold hover:bg-emerald-700 transition shadow-xs"
+                                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 text-white font-bold hover:bg-emerald-700 transition shadow-xs disabled:opacity-60 cursor-pointer"
                                         >
-                                          <ShieldCheck className="w-3.5 h-3.5 text-white" />
-                                          <span>Endorse &amp; Sign</span>
+                                          {quickActionBusyKey === `${l.id}:endorse_and_sign` ? (
+                                            <Loader2 className="w-3.5 h-3.5 animate-spin text-white" />
+                                          ) : (
+                                            <ShieldCheck className="w-3.5 h-3.5 text-white" />
+                                          )}
+                                          <span>Approve &amp; Sign</span>
                                         </button>
                                       </div>
                                     </td>
@@ -1062,14 +1243,14 @@ export const LetterDashboardLayout: React.FC = () => {
                               unoptimized
                             />
                             <h2 className="text-base font-bold text-slate-900">
-                              Federal &amp; Regional Ministerial Inbound Directives
+                              Incoming Official Letters
                             </h2>
                             <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-100 text-blue-800">
-                              {incomingMinisterial.length} Inbound
+                              {incomingMinisterial.length} Incoming
                             </span>
                           </div>
                           <p className="text-xs text-slate-500">
-                            Correspondence arriving from federal ministries and regional bureaus. Minute and assign to Directory Leads with one click without rewriting.
+                            Incoming letters received from outside offices. Assign each letter to a department with one click.
                           </p>
                         </div>
                       </div>
@@ -1085,9 +1266,9 @@ export const LetterDashboardLayout: React.FC = () => {
                               className="mx-auto"
                               unoptimized
                             />
-                            <h4 className="text-sm font-bold text-slate-900">No Pending Ministerial Inbound Directives</h4>
+                            <h4 className="text-sm font-bold text-slate-900">No Unassigned Incoming Letters</h4>
                             <p className="text-xs text-slate-500 max-w-md mx-auto">
-                              All ministerial correspondence has been routed and assigned to departmental directorates.
+                              All incoming letters have been assigned to their target departments.
                             </p>
                           </div>
                         ) : (
@@ -1213,11 +1394,11 @@ export const LetterDashboardLayout: React.FC = () => {
                               unoptimized
                             />
                             <h2 className="text-base font-bold text-slate-900">
-                              HZSITD 9-Directory Infrastructure &amp; Operations Radar
+                              Department Overview
                             </h2>
                           </div>
                           <p className="text-xs text-slate-500">
-                            Real-time readiness status across all 9 specialized zonal technological directorates.
+                            Quick access to active agency departments and their letter folders.
                           </p>
                         </div>
                       </div>
@@ -1244,16 +1425,17 @@ export const LetterDashboardLayout: React.FC = () => {
                             </div>
 
                             <div className="pt-4 mt-4 border-t border-slate-100 flex items-center justify-between text-xs">
-                              <span className="text-slate-400 font-medium">Infrastructure Online</span>
+                              <span className="text-slate-400 font-medium">Department Folder</span>
                               <button
                                 type="button"
                                 onClick={() => {
                                   setCurrentNav('directory');
                                   setSelectedDirId(d.id);
+                                  setDirFilterMode('all');
                                 }}
-                                className="inline-flex items-center gap-1 font-bold text-blue-600 hover:text-blue-800 transition"
+                                className="inline-flex items-center gap-1 font-bold text-emerald-600 hover:text-emerald-800 transition cursor-pointer"
                               >
-                                <span>Open Directory</span>
+                                <span>Open Letters</span>
                                 <ArrowRight className="w-3.5 h-3.5" />
                               </button>
                             </div>
@@ -1262,13 +1444,13 @@ export const LetterDashboardLayout: React.FC = () => {
                       </div>
                     </section>
 
-                    {/* Deck 4: Department-Wide Ledger */}
+                    {/* Deck 4: All Letters */}
                     <section className="space-y-4">
                       <div className="flex items-center justify-between">
                         <div>
-                          <h2 className="text-base font-bold text-slate-900">Department Official Correspondence Ledger</h2>
+                          <h2 className="text-base font-bold text-slate-900">All Agency Letters</h2>
                           <p className="text-xs text-slate-500">
-                            Comprehensive ledger across all directorates with audit timelines and cryptographic signatures.
+                            Complete list of letters across all departments with approval and delivery status.
                           </p>
                         </div>
                         <div className="flex items-center gap-2">
@@ -1309,14 +1491,14 @@ export const LetterDashboardLayout: React.FC = () => {
                               unoptimized
                             />
                             <h2 className="text-base font-bold text-slate-900">
-                              Subordinate Officer Review &amp; Quality Clearance Queue
+                              Officer Drafts to Review
                             </h2>
                             <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800">
-                              {subordinateQueue.length} Awaiting Supervisory Review
+                              {subordinateQueue.length} Waiting for Review
                             </span>
                           </div>
                           <p className="text-xs text-slate-500">
-                            Draft correspondence prepared by operational officers within your directorate. Review, request revisions, or clear and advance to the Department Head.
+                            Draft letters written by officers in your department. Approve them to forward, or return with feedback notes.
                           </p>
                         </div>
                       </div>
@@ -1332,9 +1514,9 @@ export const LetterDashboardLayout: React.FC = () => {
                               className="mx-auto"
                               unoptimized
                             />
-                            <h4 className="text-sm font-bold text-slate-900">Supervisory Review Queue Clear</h4>
+                            <h4 className="text-sm font-bold text-slate-900">No Drafts Waiting for Review</h4>
                             <p className="text-xs text-slate-500 max-w-md mx-auto">
-                              No officer drafts currently require your review. All prepared submissions have been advanced to executive endorsement.
+                              You have reviewed all officer drafts in your department.
                             </p>
                           </div>
                         ) : (
@@ -1386,36 +1568,45 @@ export const LetterDashboardLayout: React.FC = () => {
                                         <button
                                           type="button"
                                           onClick={() => setFullDocLetterId(l.id)}
-                                          className="px-2.5 py-1.5 rounded-lg border border-slate-200 text-slate-700 font-semibold hover:bg-slate-100 transition"
+                                          className="px-3 py-1.5 rounded-lg border border-slate-200 text-slate-700 font-semibold hover:bg-slate-100 transition cursor-pointer"
                                         >
-                                          Inspect
+                                          View
                                         </button>
                                         <button
                                           type="button"
+                                          disabled={quickActionBusyKey === `${l.id}:return_for_revision`}
                                           onClick={() =>
                                             handleQuickAction(
                                               l.id,
                                               'return_for_revision',
-                                              'Returned by Directory Lead with feedback notes.'
+                                              'Returned by Director with revision notes.'
                                             )
                                           }
-                                          className="px-2.5 py-1.5 rounded-lg bg-red-50 text-red-700 font-semibold hover:bg-red-100 transition border border-red-200"
+                                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-red-50 text-red-700 font-semibold hover:bg-red-100 transition border border-red-200 disabled:opacity-60 cursor-pointer"
                                         >
-                                          Return
+                                          {quickActionBusyKey === `${l.id}:return_for_revision` && (
+                                            <Loader2 className="w-3 h-3 animate-spin" />
+                                          )}
+                                          <span>Return</span>
                                         </button>
                                         <button
                                           type="button"
+                                          disabled={quickActionBusyKey === `${l.id}:approve_to_head`}
                                           onClick={() =>
                                             handleQuickAction(
                                               l.id,
                                               'approve_to_head',
-                                              'Reviewed and cleared by Directory Lead Eng. Yohannes Haile. Forwarded to Head for executive endorsement.'
+                                              `Approved by ${currentUser?.full_name || 'Director'} and forwarded to Department Head.`
                                             )
                                           }
-                                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 text-white font-bold hover:bg-emerald-700 transition shadow-sm"
+                                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 text-white font-bold hover:bg-emerald-700 transition shadow-sm disabled:opacity-60 cursor-pointer"
                                         >
-                                          <CheckCircle2 className="w-3.5 h-3.5" />
-                                          <span>Clear &amp; Advance</span>
+                                          {quickActionBusyKey === `${l.id}:approve_to_head` ? (
+                                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                          ) : (
+                                            <CheckCircle2 className="w-3.5 h-3.5" />
+                                          )}
+                                          <span>Approve &amp; Forward</span>
                                         </button>
                                       </div>
                                     </td>
@@ -1441,14 +1632,14 @@ export const LetterDashboardLayout: React.FC = () => {
                               unoptimized
                             />
                             <h2 className="text-base font-bold text-slate-900">
-                              Inbound Directives from Executive Office to Delegate
+                              Letters to Assign to Officers
                             </h2>
                             <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-100 text-blue-800">
-                              {leadDirectivesToDelegate.length} Directives
+                              {leadDirectivesToDelegate.length} Unassigned
                             </span>
                           </div>
                           <p className="text-xs text-slate-500">
-                            Ministerial correspondence routed to your directory. With one click, delegate directly to an officer with operational instructions without rewriting.
+                            Incoming letters routed to your department. Assign each item to a team officer with instructions.
                           </p>
                         </div>
                       </div>
@@ -1458,15 +1649,15 @@ export const LetterDashboardLayout: React.FC = () => {
                           <div className="p-12 text-center space-y-2">
                             <Image
                               src="/animated-icons/wired-outline-37-check-in-reveal.webp"
-                              alt="All delegated"
+                              alt="All assigned"
                               width={48}
                               height={48}
                               className="mx-auto"
                               unoptimized
                             />
-                            <h4 className="text-sm font-bold text-slate-900">All Inbound Directives Delegated</h4>
+                            <h4 className="text-sm font-bold text-slate-900">All Letters Assigned</h4>
                             <p className="text-xs text-slate-500 max-w-md mx-auto">
-                              Every assigned letter has been delegated to an operational officer for technical execution.
+                              Every incoming letter has already been assigned to an officer in your department.
                             </p>
                           </div>
                         ) : (
@@ -1553,11 +1744,11 @@ export const LetterDashboardLayout: React.FC = () => {
                           <div className="flex items-center gap-2">
                             <Users className="w-5 h-5 text-slate-700" />
                             <h2 className="text-base font-bold text-slate-900">
-                              Directorate Operational Officers &amp; Staff Roster
+                              Department Staff
                             </h2>
                           </div>
                           <p className="text-xs text-slate-500">
-                            Operational staff assigned to {currentUser?.directory_name || 'this Directorate'}.
+                            Staff members assigned to {currentUser?.directory_name || 'your department'}.
                           </p>
                         </div>
                       </div>
@@ -1575,7 +1766,7 @@ export const LetterDashboardLayout: React.FC = () => {
                               <div className="flex items-center justify-between">
                                 <h4 className="font-bold text-sm text-slate-900">{officer.full_name}</h4>
                                 <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                                  Operational
+                                  Active
                                 </span>
                               </div>
                               <p className="text-xs text-slate-500">{officer.position_title}</p>
@@ -1592,13 +1783,13 @@ export const LetterDashboardLayout: React.FC = () => {
                       </div>
                     </section>
 
-                    {/* Deck 4: Directorate Correspondence Ledger */}
+                    {/* Deck 4: Department Letters */}
                     <section className="space-y-4">
                       <div className="flex items-center justify-between">
                         <div>
-                          <h2 className="text-base font-bold text-slate-900">Directory Correspondence Ledger</h2>
+                          <h2 className="text-base font-bold text-slate-900">Department Letters</h2>
                           <p className="text-xs text-slate-500">
-                            Letters originating from or assigned to {currentUser?.directory_name || 'this Directorate'}.
+                            Letters sent by or received by {currentUser?.directory_name || 'your department'}.
                           </p>
                         </div>
                       </div>
@@ -1638,14 +1829,14 @@ export const LetterDashboardLayout: React.FC = () => {
                               unoptimized
                             />
                             <h2 className="text-base font-bold text-slate-900">
-                              My Assigned Directives &amp; Action Tasks
+                              My Assigned Letters &amp; Tasks
                             </h2>
                             <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-100 text-blue-800">
-                              {assignedDirectives.length} Mandates
+                              {assignedDirectives.length} Assigned
                             </span>
                           </div>
                           <p className="text-xs text-slate-500">
-                            Directives assigned to your operational workbench by Directorate Leads and Executive Office. Click &ldquo;Draft Official Response&rdquo; to begin a response without retyping.
+                            Letters assigned to you by your director or department head. Click &ldquo;Draft Response&rdquo; to reply quickly.
                           </p>
                         </div>
                       </div>
@@ -1661,9 +1852,9 @@ export const LetterDashboardLayout: React.FC = () => {
                               className="mx-auto"
                               unoptimized
                             />
-                            <h4 className="text-sm font-bold text-slate-900">No Pending Directives Assigned</h4>
+                            <h4 className="text-sm font-bold text-slate-900">No Open Tasks Assigned</h4>
                             <p className="text-xs text-slate-500 max-w-md mx-auto">
-                              You have no pending directives assigned to your workbench. You can draft new correspondence using the &ldquo;New Letter&rdquo; button.
+                              You have no pending tasks right now. Click &ldquo;New Letter&rdquo; at the top right to send a new letter.
                             </p>
                           </div>
                         ) : (
@@ -1756,16 +1947,16 @@ export const LetterDashboardLayout: React.FC = () => {
                               unoptimized
                             />
                             <h2 className="text-base font-bold text-slate-900">
-                              Drafts Workbench &amp; Supervisory Revisions
+                              My Drafts &amp; Requested Changes
                             </h2>
                             {officerRevisions.length > 0 && (
                               <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 animate-pulse">
-                                {officerRevisions.length} Returned for Corrections
+                                {officerRevisions.length} Returned for Changes
                               </span>
                             )}
                           </div>
                           <p className="text-xs text-slate-500">
-                            Letters you are currently drafting. Letters returned by your supervisor display feedback notes so you can refine and resubmit.
+                            Drafts you are preparing. Any letter returned by your director includes feedback notes so you can update and resubmit it.
                           </p>
                         </div>
                       </div>
@@ -1775,7 +1966,7 @@ export const LetterDashboardLayout: React.FC = () => {
                         <div className="p-4 bg-amber-50 border border-amber-200 rounded-2xl flex items-center gap-3 text-xs text-amber-900 font-semibold shadow-sm">
                           <AlertTriangle className="w-5 h-5 text-amber-600 flex-shrink-0" />
                           <div>
-                            <span className="font-bold">Supervisory Feedback Required:</span> Your directory supervisor returned draft letters with revision notes. Click &ldquo;Inspect&rdquo; to review notes and resubmit for clearance.
+                            <span className="font-bold">Changes Requested:</span> Your director returned one or more drafts with notes. Click &ldquo;View&rdquo; to read the notes and resubmit.
                           </div>
                         </div>
                       )}
@@ -1846,23 +2037,28 @@ export const LetterDashboardLayout: React.FC = () => {
                                         <button
                                           type="button"
                                           onClick={() => setFullDocLetterId(l.id)}
-                                          className="px-2.5 py-1.5 rounded-lg border border-slate-200 text-slate-700 font-semibold hover:bg-slate-100 transition"
+                                          className="px-3 py-1.5 rounded-lg border border-slate-200 text-slate-700 font-semibold hover:bg-slate-100 transition cursor-pointer"
                                         >
-                                          Inspect
+                                          View
                                         </button>
                                         <button
                                           type="button"
+                                          disabled={quickActionBusyKey === `${l.id}:submit_to_lead`}
                                           onClick={() =>
                                             handleQuickAction(
                                               l.id,
                                               'submit_to_lead',
-                                              `Draft finalized by ${currentUser?.full_name || 'Officer'} and submitted for supervisory clearance.`
+                                              `Draft finalized by ${currentUser?.full_name || 'Officer'} and submitted for review.`
                                             )
                                           }
-                                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 text-white font-bold hover:bg-emerald-700 transition shadow-xs"
+                                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 text-white font-bold hover:bg-emerald-700 transition shadow-xs disabled:opacity-60 cursor-pointer"
                                         >
-                                          <Send className="w-3.5 h-3.5 text-white" />
-                                          <span>Submit for Clearance</span>
+                                          {quickActionBusyKey === `${l.id}:submit_to_lead` ? (
+                                            <Loader2 className="w-3.5 h-3.5 animate-spin text-white" />
+                                          ) : (
+                                            <Send className="w-3.5 h-3.5 text-white" />
+                                          )}
+                                          <span>Submit for Approval</span>
                                         </button>
                                       </div>
                                     </td>
@@ -1875,13 +2071,13 @@ export const LetterDashboardLayout: React.FC = () => {
                       </div>
                     </section>
 
-                    {/* Deck 3: My Completed Submissions */}
+                    {/* Deck 3: Sent & Completed Letters */}
                     <section className="space-y-4">
                       <div className="flex items-center justify-between">
                         <div>
-                          <h2 className="text-base font-bold text-slate-900">My Endorsed &amp; Dispatched Records</h2>
+                          <h2 className="text-base font-bold text-slate-900">Sent &amp; Completed Letters</h2>
                           <p className="text-xs text-slate-500">
-                            Correspondence you authored that has advanced through supervisory review to executive endorsement.
+                            Letters you wrote that have been approved or sent.
                           </p>
                         </div>
                       </div>
@@ -1911,14 +2107,14 @@ export const LetterDashboardLayout: React.FC = () => {
                           <div className="flex items-center gap-2">
                             <Users className="w-5 h-5 text-slate-700" />
                             <h2 className="text-base font-bold text-slate-900">
-                              Staff Accounts &amp; Cryptographic Clearance Roles
+                              Staff Accounts &amp; Roles
                             </h2>
                             <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-800">
-                              {allStaffUsers.length} Officers
+                              {allStaffUsers.length} Staff
                             </span>
                           </div>
                           <p className="text-xs text-slate-500">
-                            Registered personnel, cryptographic signing rights, and zonal directorate assignments.
+                            Registered staff accounts, assigned roles, and department placements.
                           </p>
                         </div>
                       </div>
@@ -1957,13 +2153,13 @@ export const LetterDashboardLayout: React.FC = () => {
                       </div>
                     </section>
 
-                    {/* Deck 2: Cryptographic Audit Stream */}
+                    {/* Deck 2: Recent Activity Log */}
                     <section className="space-y-4">
                       <div className="flex items-center justify-between">
                         <div>
-                          <h2 className="text-base font-bold text-slate-900">Real-Time Cryptographic Audit Stream</h2>
+                          <h2 className="text-base font-bold text-slate-900">Recent Activity Log</h2>
                           <p className="text-xs text-slate-500">
-                            Immutable log of all document approvals, signature events, and digital legal seals.
+                            Recent letter dispatches, approvals, and status changes across the portal.
                           </p>
                         </div>
                       </div>
@@ -1989,7 +2185,7 @@ export const LetterDashboardLayout: React.FC = () => {
                                 </div>
                               </div>
                               <div className="flex items-center gap-3 text-xs text-slate-500">
-                                <span className="font-bold text-slate-700">{l.approval_stage}</span>
+                                <span className="font-bold text-slate-700">{l.status}</span>
                                 <span>·</span>
                                 <span className="font-mono text-[10px] text-slate-400">
                                   {l.verification_hash
@@ -2003,35 +2199,41 @@ export const LetterDashboardLayout: React.FC = () => {
                       </div>
                     </section>
 
-                    {/* Deck 3: Department Cryptographic Parameters */}
+                    {/* Deck 3: System Info & Sync Status */}
                     <section className="space-y-4">
                       <div className="flex items-center justify-between">
                         <div>
-                          <h2 className="text-base font-bold text-slate-900">System Cryptographic Parameters</h2>
+                          <h2 className="text-base font-bold text-slate-900">System Info &amp; Sync Status</h2>
                           <p className="text-xs text-slate-500">
-                            Public key infrastructure, legal sealing configuration, and document numbering sequences.
+                            Letter numbering format, security verification, and live update status.
                           </p>
                         </div>
                       </div>
 
                       <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm grid grid-cols-1 md:grid-cols-3 gap-6 text-xs">
                         <div className="p-4 bg-slate-50 rounded-xl space-y-1">
-                          <span className="text-[10px] uppercase font-bold text-slate-400">Hashing Standard</span>
-                          <p className="font-bold text-slate-900">SHA-256 Public Verification</p>
-                          <p className="text-[11px] text-slate-500">FIPS 180-4 Government Compliant</p>
+                          <span className="text-[10px] uppercase font-bold text-slate-400">Verification</span>
+                          <p className="font-bold text-slate-900">SHA-256 Document Integrity</p>
+                          <p className="text-[11px] text-slate-500">Standard file &amp; signature verification</p>
                         </div>
                         <div className="p-4 bg-slate-50 rounded-xl space-y-1">
-                          <span className="text-[10px] uppercase font-bold text-slate-400">Reference Template</span>
-                          <p className="font-mono font-bold text-slate-900">HZSITD/OUT/{'{YEAR}'}/{'{SEQ}'}</p>
-                          <p className="text-[11px] text-slate-500">Auto-incrementing zonal sequence</p>
+                          <span className="text-[10px] uppercase font-bold text-slate-400">Tracking Number Format</span>
+                          <p className="font-mono font-bold text-slate-900">LTR-{'{YEAR}'}-{'{SEQ}'}</p>
+                          <p className="text-[11px] text-slate-500">Auto-numbered by backend server</p>
                         </div>
                         <div className="p-4 bg-slate-50 rounded-xl space-y-1">
-                          <span className="text-[10px] uppercase font-bold text-slate-400">Socket Health</span>
+                          <span className="text-[10px] uppercase font-bold text-slate-400">Live Sync Status</span>
                           <p className="font-bold text-emerald-700 flex items-center gap-1.5">
-                            <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-                            <span>Real-Time Invalidation Nominal</span>
+                            <span
+                              className={`w-2 h-2 rounded-full ${
+                                isSocketConnected ? 'bg-emerald-500 animate-pulse' : 'bg-amber-500'
+                              }`}
+                            />
+                            <span>{isSocketConnected ? 'WebSocket Live' : 'Auto-Refresh Active'}</span>
                           </p>
-                          <p className="text-[11px] text-slate-500">Socket.IO Live Event Pipeline</p>
+                          <p className="text-[11px] text-slate-500">
+                            {isSocketConnected ? 'Real-time Socket.IO events active' : 'Automatic background sync enabled'}
+                          </p>
                         </div>
                       </div>
                     </section>
@@ -2044,7 +2246,7 @@ export const LetterDashboardLayout: React.FC = () => {
                 VIEW B: DEDICATED SUB-PAGE (Inbox, Sent, Drafts, Archives,
                 Endorsements, Supervisor Clearance, Directives, or Directory Letters)
                 ============================================================= */}
-            {(['inbox', 'sent', 'drafts', 'archived', 'endorsements', 'clearance', 'directives'].includes(currentNav) ||
+                {(['inbox', 'sent', 'drafts', 'archived', 'endorsements', 'clearance', 'directives'].includes(currentNav) ||
               (currentNav === 'directory' && selectedDirId !== null)) && (
               <div className="space-y-6">
                 {/* Sub-page Header Banner */}
@@ -2055,11 +2257,12 @@ export const LetterDashboardLayout: React.FC = () => {
                       onClick={() => {
                         setCurrentNav('dashboard');
                         setSelectedDirId(null);
+                        setDirFilterMode('all');
                       }}
-                      className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-500 hover:text-slate-900 transition mb-2"
+                      className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-500 hover:text-slate-900 transition mb-2 cursor-pointer"
                     >
                       <ArrowLeft className="w-3.5 h-3.5" />
-                      <span>Back to Dashboard Overview</span>
+                      <span>Back to Dashboard</span>
                     </button>
                     <h1 className="font-serif-executive text-2xl sm:text-3xl font-normal text-slate-900 tracking-tight">
                       {pageTitle}
@@ -2067,7 +2270,29 @@ export const LetterDashboardLayout: React.FC = () => {
                     <p className="text-xs text-slate-500 mt-1 max-w-2xl">{pageSubtitle}</p>
                   </div>
 
-                  <div className="flex items-center gap-3">
+                  <div className="flex items-center gap-2.5 flex-wrap">
+                    {currentNav === 'directory' && selectedDirId !== null && (
+                      <div className="inline-flex items-center p-1 bg-slate-100 rounded-xl border border-slate-200 text-xs font-semibold">
+                        {[
+                          { id: 'all' as const, label: 'All Involving Unit' },
+                          { id: 'sent' as const, label: `Sent by ${selectedDir?.code || 'Unit'}` },
+                          { id: 'received' as const, label: `Received by ${selectedDir?.code || 'Unit'}` },
+                        ].map((tab) => (
+                          <button
+                            key={tab.id}
+                            type="button"
+                            onClick={() => setDirFilterMode(tab.id)}
+                            className={`px-3 py-1.5 rounded-lg transition cursor-pointer ${
+                              dirFilterMode === tab.id
+                                ? 'bg-white text-slate-900 shadow-xs font-bold'
+                                : 'text-slate-600 hover:text-slate-900'
+                            }`}
+                          >
+                            {tab.label}
+                          </button>
+                        ))}
+                      </div>
+                    )}
                     <span className="text-xs font-bold px-3 py-1.5 rounded-xl bg-slate-100 text-slate-800 border border-slate-200">
                       {viewLetters.length} {viewLetters.length === 1 ? 'Record' : 'Records'}
                     </span>
@@ -2078,11 +2303,17 @@ export const LetterDashboardLayout: React.FC = () => {
                 <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden p-2">
                   <LetterTable
                     letters={viewLetters}
-                    isLoading={isLettersLoading}
+                    isLoading={
+                      isLettersLoading ||
+                      (currentNav === 'directory' && dirFilterMode !== 'all' && isDirScopedFetching)
+                    }
                     viewerContext={
-                      currentNav === 'inbox' || currentNav === 'directives'
+                      currentNav === 'inbox' ||
+                      currentNav === 'directives' ||
+                      (currentNav === 'directory' && dirFilterMode === 'received')
                         ? 'inbox'
-                        : currentNav === 'sent'
+                        : currentNav === 'sent' ||
+                          (currentNav === 'directory' && dirFilterMode === 'sent')
                         ? 'sent'
                         : 'all'
                     }

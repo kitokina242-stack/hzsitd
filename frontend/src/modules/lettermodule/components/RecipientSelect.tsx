@@ -11,13 +11,14 @@ interface Props {
   isLoading?: boolean;
   error?: string;
   loadError?: string;
+  helperText?: string;
 }
 
 const GROUPS: { key: RecipientGroup; label: string }[] = [
-  { key: 'department', label: 'My Directorate Colleagues' },
-  { key: 'director', label: 'Directors' },
+  { key: 'department', label: 'My Directorate Staff' },
+  { key: 'director', label: 'Other Directorate Heads' },
   { key: 'admin', label: 'System Administrators' },
-  { key: 'other', label: 'Other Directorate Personnel' },
+  { key: 'other', label: 'Other Directorate Staff' },
 ];
 
 const selectCls =
@@ -41,6 +42,7 @@ export default function RecipientSelect({
   isLoading,
   error,
   loadError,
+  helperText,
 }: Props) {
   const id = useId();
   const labelOf = makeLabel(options);
@@ -88,9 +90,12 @@ export default function RecipientSelect({
       <div id={`${id}-help`}>
         {error && <span className="mt-1 block text-xs text-rose-600 font-medium">{error}</span>}
         {!error && loadError && <span className="mt-1 block text-xs text-rose-600">{loadError}</span>}
+        {!error && !loadError && helperText && options.length > 0 && (
+          <span className="mt-1 block text-[11px] text-slate-500">{helperText}</span>
+        )}
         {isEmpty && (
           <span className="mt-1 block text-[11px] text-slate-500">
-            No authorized recipients found for your active directory.
+            No allowed recipients found for your role and directorate.
           </span>
         )}
       </div>

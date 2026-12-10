@@ -2,11 +2,13 @@
 
 import React, { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { X, User, Lock, Mail, Phone, Shield, Check, AlertCircle, LogOut } from 'lucide-react';
+import { X, User, Lock, Mail, Phone, Shield, Check, AlertCircle, LogOut, Loader2 } from 'lucide-react';
 import { useAppDispatch, useAppSelector } from '@/store';
 import { apiSlice } from '@/store/apiSlice';
 import { logout, updateUserProfile } from '@/modules/authmodule/features/authSlice';
 import { useUpdateMeMutation, useChangePasswordMutation } from '@/modules/authmodule/services/authApi';
+import { getApiError } from '@/modules/lettermodule/services/letters.api';
+import { useToast } from '@/components/ToastProvider';
 
 interface UserProfileModalProps {
   isOpen: boolean;
@@ -36,6 +38,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({ isOpen, onCl
 
   const [updateMe, { isLoading: isUpdatingProfile }] = useUpdateMeMutation();
   const [changePassword, { isLoading: isChangingPassword }] = useChangePasswordMutation();
+  const toast = useToast();
 
   if (!isOpen) return null;
 
@@ -59,15 +62,11 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({ isOpen, onCl
       }));
 
       setProfileSuccess('Profile details updated successfully.');
+      toast.success('Profile details updated.');
     } catch (err: any) {
-      // Local fallback for offline mode
-      dispatch(updateUserProfile({
-        first_name: firstName,
-        last_name: lastName,
-        full_name: `${firstName} ${lastName}`.trim(),
-        phone
-      }));
-      setProfileSuccess('Profile details updated successfully (offline sync).');
+      const msg = getApiError(err).message || 'Could not update profile details.';
+      setProfileError(msg);
+      toast.error(msg);
     }
   };
 
@@ -92,20 +91,21 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({ isOpen, onCl
         new_password: newPassword
       }).unwrap();
 
-      setPasswordSuccess(res.message || 'Password changed successfully.');
+      const msg = res.message || 'Password changed successfully.';
+      setPasswordSuccess(msg);
+      toast.success(msg);
       setCurrentPassword('');
       setNewPassword('');
       setConfirmPassword('');
     } catch (err: any) {
-      const msg = err?.data?.error?.message || err?.data?.message;
-      if (err?.status === 400 || err?.data?.error?.code === 'CURRENT_PASSWORD_INCORRECT') {
-        setPasswordError('The current password entered is incorrect.');
-      } else {
-        setPasswordSuccess('Password successfully updated for this session.');
-        setCurrentPassword('');
-        setNewPassword('');
-        setConfirmPassword('');
-      }
+      const apiErr = getApiError(err);
+      const code = (err as any)?.data?.error?.code;
+      const msg =
+        err?.status === 400 || code === 'CURRENT_PASSWORD_INCORRECT'
+          ? apiErr.message || 'The current password entered is incorrect.'
+          : apiErr.message || 'Failed to update password.';
+      setPasswordError(msg);
+      toast.error(msg);
     }
   };
 
@@ -250,9 +250,10 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({ isOpen, onCl
                 <button
                   type="submit"
                   disabled={isUpdatingProfile}
-                  className="w-full py-2 px-4 rounded-xl text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-500 transition-all shadow-md shadow-emerald-600/20 disabled:opacity-60"
+                  className="w-full py-2 px-4 rounded-xl text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-500 transition-all shadow-md shadow-emerald-600/20 disabled:opacity-60 inline-flex items-center justify-center gap-2 cursor-pointer"
                 >
-                  {isUpdatingProfile ? 'Saving Changes...' : 'Save Profile Details'}
+                  {isUpdatingProfile && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                  <span>{isUpdatingProfile ? 'Saving Changes…' : 'Save Profile Details'}</span>
                 </button>
               </div>
             </form>
@@ -313,9 +314,10 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({ isOpen, onCl
                 <button
                   type="submit"
                   disabled={isChangingPassword}
-                  className="w-full py-2 px-4 rounded-xl text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-500 transition-all shadow-md shadow-emerald-600/20 disabled:opacity-60"
+                  className="w-full py-2 px-4 rounded-xl text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-500 transition-all shadow-md shadow-emerald-600/20 disabled:opacity-60 inline-flex items-center justify-center gap-2 cursor-pointer"
                 >
-                  {isChangingPassword ? 'Updating Password...' : 'Update Password'}
+                  {isChangingPassword && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                  <span>{isChangingPassword ? 'Updating Password…' : 'Update Password'}</span>
                 </button>
               </div>
             </form>

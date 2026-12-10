@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useMemo, useEffect } from 'react';
-import { Building2, Plus, Search, Users, Shield, ArrowLeft, CheckCircle2, AlertCircle, X, ChevronRight, Edit3, Trash2 } from 'lucide-react';
+import { Building2, Plus, Search, Users, Shield, ArrowLeft, CheckCircle2, AlertCircle, X, ChevronRight, Edit3, Trash2, Loader2 } from 'lucide-react';
 import { Directory } from '@/types/auth';
 import {
   useGetDirectoriesListQuery,
@@ -16,6 +16,8 @@ import {
   mergeDirectories,
   saveStoredCustomDirectory,
 } from '../constants/directories';
+import { getApiError } from '@/modules/lettermodule/services/letters.api';
+import { useToast } from '@/components/ToastProvider';
 
 interface DirectoriesManagerProps {
   onBackToDashboard: () => void;
@@ -27,6 +29,7 @@ export const DirectoriesManager: React.FC<DirectoriesManagerProps> = ({
   onSelectDirectoryLetters
 }) => {
   const activeRole = useAppSelector((state) => state.auth.activeRole);
+  const toast = useToast();
   const isAdmin = activeRole === 'System Admin' || activeRole === 'Department Head';
 
   const { data: remoteData, isLoading, isError, refetch } = useGetDirectoriesListQuery();
@@ -34,7 +37,7 @@ export const DirectoriesManager: React.FC<DirectoriesManagerProps> = ({
   const [updateDirectoryApi] = useUpdateDirectoryMutation();
   const [deactivateApi] = useDeactivateDirectoryMutation();
 
-  const [localCreatedDirs, setLocalCreatedDirs] = useState<Directory[]>([]);
+  const [togglingDirId, setTogglingDirId] = useState<number | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [isModalOpen, setIsModalOpen] = useState(false);
 
@@ -91,7 +94,8 @@ export const DirectoriesManager: React.FC<DirectoriesManagerProps> = ({
         ...payload,
       };
       saveStoredCustomDirectory(createdItem);
-      setFormSuccess('Directory successfully registered in government database.');
+      toast.success(`Department "${trimmedName}" registered.`);
+      setFormSuccess('Department registered successfully.');
       setTimeout(() => {
         setIsModalOpen(false);
         setFormSuccess(null);
@@ -100,27 +104,12 @@ export const DirectoriesManager: React.FC<DirectoriesManagerProps> = ({
         setShortName('');
         setAmharicName('');
         setDescription('');
-      }, 900);
+      }, 700);
       refetch();
     } catch (err: any) {
-      console.error('Failed to create directory on server:', err);
-      const newDir: Directory = {
-        id: Date.now(),
-        directory_id: Date.now(),
-        ...payload,
-        is_active: true,
-      };
-      saveStoredCustomDirectory(newDir);
-      setFormSuccess('Directory saved locally & synchronized across system.');
-      setTimeout(() => {
-        setIsModalOpen(false);
-        setFormSuccess(null);
-        setName('');
-        setCode('');
-        setShortName('');
-        setAmharicName('');
-        setDescription('');
-      }, 900);
+      const msg = getApiError(err).message || 'Could not register department on server.';
+      setFormError(msg);
+      toast.error(msg);
     }
   };
 
@@ -128,21 +117,20 @@ export const DirectoriesManager: React.FC<DirectoriesManagerProps> = ({
     const dirId = dir.id || dir.directory_id;
     if (!dirId) return;
     const nextActive = dir.is_active === false;
+    setTogglingDirId(Number(dirId));
     try {
       if (nextActive) {
         await updateDirectoryApi({ id: dirId, data: { is_active: true } }).unwrap();
+        toast.success(`Department "${dir.name || dir.directory_name}" reactivated.`);
       } else {
         await deactivateApi(dirId).unwrap();
+        toast.success(`Department "${dir.name || dir.directory_name}" deactivated.`);
       }
       refetch();
-    } catch {
-      setLocalCreatedDirs((prev) =>
-        prev.map((d) =>
-          d.id === dirId || d.directory_id === dirId
-            ? { ...d, is_active: nextActive }
-            : d
-        )
-      );
+    } catch (err: any) {
+      toast.error(getApiError(err).message || 'Could not update department status.');
+    } finally {
+      setTogglingDirId(null);
     }
   };
 
@@ -289,14 +277,24 @@ export const DirectoriesManager: React.FC<DirectoriesManagerProps> = ({
               {isAdmin && (
                 <button
                   type="button"
+                  disabled={togglingDirId === Number(dir.id || dir.directory_id)}
                   onClick={() => handleToggleActive(dir)}
-                  className={`text-[11px] font-semibold px-2.5 py-1 rounded-lg transition-colors cursor-pointer ${
+                  className={`inline-flex items-center gap-1.5 text-[11px] font-semibold px-2.5 py-1 rounded-lg transition-colors cursor-pointer disabled:opacity-60 ${
                     dir.is_active !== false
                       ? 'text-slate-500 hover:text-rose-600 hover:bg-rose-50'
                       : 'text-emerald-600 hover:bg-emerald-50'
                   }`}
                 >
-                  {dir.is_active !== false ? 'Deactivate' : 'Reactivate'}
+                  {togglingDirId === Number(dir.id || dir.directory_id) && (
+                    <Loader2 className="w-3 h-3 animate-spin" />
+                  )}
+                  <span>
+                    {togglingDirId === Number(dir.id || dir.directory_id)
+                      ? 'Updating…'
+                      : dir.is_active !== false
+                      ? 'Deactivate'
+                      : 'Reactivate'}
+                  </span>
                 </button>
               )}
             </div>
@@ -420,9 +418,10 @@ export const DirectoriesManager: React.FC<DirectoriesManagerProps> = ({
                 <button
                   type="submit"
                   disabled={isCreating}
-                  className="px-4 py-2 rounded-xl text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 shadow-sm disabled:opacity-60 cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 shadow-sm disabled:opacity-60 cursor-pointer"
                 >
-                  {isCreating ? 'Saving...' : 'Register Directorate'}
+                  {isCreating && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                  <span>{isCreating ? 'Saving…' : 'Register Directorate'}</span>
                 </button>
               </div>
             </form>

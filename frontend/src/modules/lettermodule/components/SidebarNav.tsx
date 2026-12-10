@@ -105,17 +105,8 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
 
     let visibleRoots = roots;
     if (!showFullTree && myDirId && byId.has(myDirId)) {
-      // Find top ancestor containing myDirId
-      let cursor = byId.get(myDirId)!.dir;
-      const visited = new Set<number>([myDirId]);
-      while (true) {
-        const pid = Number(cursor.parent_directory_id ?? cursor.parent_id ?? 0);
-        if (!pid || visited.has(pid) || !byId.has(pid)) break;
-        visited.add(pid);
-        cursor = byId.get(pid)!.dir;
-      }
-      const rootNode = byId.get(Number(cursor.id ?? cursor.directory_id));
-      visibleRoots = rootNode ? [rootNode] : [byId.get(myDirId)!];
+      // Scope non-admin view to the user's own assigned directorate and its child units
+      visibleRoots = [byId.get(myDirId)!];
     }
 
     return { treeRoots: visibleRoots, userDir: myDir };

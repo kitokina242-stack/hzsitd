@@ -5,7 +5,9 @@ import Image from 'next/image';
 import { Letter } from '@/types/letter';
 import { Directory, User } from '@/types/auth';
 import { useExecuteLetterActionMutation } from '../services/letterApi';
-import { X, Send, Share2, UserCheck, Shield } from 'lucide-react';
+import { getApiError } from '../services/letters.api';
+import { useToast } from '@/components/ToastProvider';
+import { X, Send, Share2, UserCheck, Shield, Loader2 } from 'lucide-react';
 
 interface AssignMinuteModalProps {
   letter: Letter | null;
@@ -28,6 +30,7 @@ export const AssignMinuteModal: React.FC<AssignMinuteModalProps> = ({
   const [selectedOfficerId, setSelectedOfficerId] = useState<number | ''>('');
   const [minuteText, setMinuteText] = useState('');
   const [executeAction, { isLoading }] = useExecuteLetterActionMutation();
+  const toast = useToast();
 
   if (!isOpen || !letter) return null;
 
@@ -42,19 +45,21 @@ export const AssignMinuteModal: React.FC<AssignMinuteModalProps> = ({
           recipient_directory_id: Number(selectedDirectoryId),
           notes: minuteText.trim() || 'Assigned to directory for action.',
         }).unwrap();
+        toast.success('Letter assigned to department.');
       } else {
         if (!selectedOfficerId) return;
         await executeAction({
           id: letter.id,
           action: 'delegate_to_officer',
           assigned_officer_id: Number(selectedOfficerId),
-          notes: minuteText.trim() || 'Delegated to officer for action.',
+          notes: minuteText.trim() || 'Assigned to officer for action.',
         }).unwrap();
+        toast.success('Letter assigned to officer.');
       }
       onClose();
       setMinuteText('');
     } catch (err) {
-      console.error('Failed to assign/delegate letter:', err);
+      toast.error(getApiError(err).message || 'Could not assign letter.');
     }
   };
 
@@ -165,7 +170,7 @@ export const AssignMinuteModal: React.FC<AssignMinuteModalProps> = ({
               className="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl text-xs focus:ring-2 focus:ring-slate-900 focus:outline-none"
             />
             <p className="text-[10px] text-slate-400 mt-1">
-              This note will be permanently stamped into the document&apos;s cryptographic audit timeline.
+              This note will be saved in the letter&apos;s activity history.
             </p>
           </div>
 
@@ -173,18 +178,23 @@ export const AssignMinuteModal: React.FC<AssignMinuteModalProps> = ({
           <div className="pt-3 border-t border-slate-100 flex items-center justify-end gap-2">
             <button
               type="button"
+              disabled={isLoading}
               onClick={onClose}
-              className="px-4 py-2 rounded-xl border border-slate-200 text-slate-700 text-xs font-semibold hover:bg-slate-50 transition"
+              className="px-4 py-2 rounded-xl border border-slate-200 text-slate-700 text-xs font-semibold hover:bg-slate-50 transition cursor-pointer"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={isLoading}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs transition shadow-xs disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs transition shadow-xs disabled:opacity-50 cursor-pointer"
             >
-              <Send className="w-3.5 h-3.5" />
-              <span>{isLoading ? 'Routing...' : mode === 'assign_directory' ? 'Assign Down' : 'Delegate Directive'}</span>
+              {isLoading ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <Send className="w-3.5 h-3.5" />
+              )}
+              <span>{isLoading ? 'Assigning…' : mode === 'assign_directory' ? 'Assign Department' : 'Assign to Officer'}</span>
             </button>
           </div>
         </form>

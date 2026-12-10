@@ -7,7 +7,9 @@ import {
   useExecuteLetterActionMutation,
   getLetterDisplayStatus,
 } from '../services/letterApi';
+import { getApiError } from '../services/letters.api';
 import { useAppSelector } from '@/store';
+import { useToast } from '@/components/ToastProvider';
 import { Letter } from '@/types/letter';
 import { StatusPill } from './StatusPill';
 import { PriorityBadge } from './PriorityBadge';
@@ -29,6 +31,7 @@ import {
   Share2,
   UserCheck,
   Maximize2,
+  Loader2,
 } from 'lucide-react';
 
 interface LetterDetailsSheetProps {
@@ -46,6 +49,7 @@ export const LetterDetailsSheet: React.FC<LetterDetailsSheetProps> = ({
 }) => {
   const activeRole = useAppSelector((state) => state.auth.activeRole);
   const currentUserId = useAppSelector((state) => state.auth.user?.id ?? state.auth.user?.user_id);
+  const toast = useToast();
   const { data, isLoading } = useGetLetterByIdQuery(letterId as number, {
     skip: !letterId,
   });
@@ -83,10 +87,11 @@ export const LetterDetailsSheet: React.FC<LetterDetailsSheetProps> = ({
   const handleAction = async (action: any, notes = '') => {
     if (!letterId) return;
     try {
-      await executeAction({ id: letterId, action, notes });
+      await executeAction({ id: letterId, action, notes }).unwrap();
+      toast.success('Letter updated successfully.');
       onClose();
     } catch (err) {
-      console.error('Failed to execute action:', err);
+      toast.error(getApiError(err).message || 'Could not update letter.');
     }
   };
 
@@ -473,10 +478,14 @@ export const LetterDetailsSheet: React.FC<LetterDetailsSheetProps> = ({
                     type="button"
                     disabled={isActionLoading}
                     onClick={() => handleAction('endorse_and_seal', 'Endorsed by Department Head')}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white transition shadow-xs cursor-pointer"
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white transition shadow-xs disabled:opacity-60 cursor-pointer"
                   >
-                    <ShieldCheck className="w-4 h-4" />
-                    Endorse &amp; Sign
+                    {isActionLoading ? (
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    ) : (
+                      <ShieldCheck className="w-4 h-4" />
+                    )}
+                    <span>{isActionLoading ? 'Saving…' : 'Approve & Sign'}</span>
                   </button>
                 )}
               </>
@@ -490,19 +499,27 @@ export const LetterDetailsSheet: React.FC<LetterDetailsSheetProps> = ({
                     type="button"
                     disabled={isActionLoading}
                     onClick={() => handleAction('return_for_revision', 'Revisions requested')}
-                    className="inline-flex items-center gap-1 px-3 py-2 rounded-lg text-xs font-semibold text-red-700 bg-red-50 border border-red-200 hover:bg-red-100 transition"
+                    className="inline-flex items-center gap-1 px-3 py-2 rounded-lg text-xs font-semibold text-red-700 bg-red-50 border border-red-200 hover:bg-red-100 transition disabled:opacity-60 cursor-pointer"
                   >
-                    <RotateCcw className="w-3.5 h-3.5" />
-                    Return
+                    {isActionLoading ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <RotateCcw className="w-3.5 h-3.5" />
+                    )}
+                    <span>Return</span>
                   </button>
                   <button
                     type="button"
                     disabled={isActionLoading}
                     onClick={() => handleAction('approve_to_head', 'Approved by Director')}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 transition"
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 transition disabled:opacity-60 cursor-pointer"
                   >
-                    <CheckCircle className="w-4 h-4" />
-                    Approve
+                    {isActionLoading ? (
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    ) : (
+                      <CheckCircle className="w-4 h-4" />
+                    )}
+                    <span>{isActionLoading ? 'Approving…' : 'Approve & Forward'}</span>
                   </button>
                 </>
               )}

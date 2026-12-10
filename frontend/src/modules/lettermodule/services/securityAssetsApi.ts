@@ -105,7 +105,11 @@ export const securityAssetsApi = apiSlice.injectEndpoints({
         method: 'PATCH',
         body,
       }),
-      invalidatesTags: ['Stamps', 'Stamp'],
+      invalidatesTags: (_res, _err, { stamp_id }) => [
+        'Stamps',
+        'Stamp',
+        { type: 'Stamps', id: stamp_id },
+      ],
     }),
 
     deleteStamp: builder.mutation<{ success: boolean; message?: string }, number>({
@@ -113,7 +117,11 @@ export const securityAssetsApi = apiSlice.injectEndpoints({
         url: `/stamps/${stamp_id}`,
         method: 'DELETE',
       }),
-      invalidatesTags: ['Stamps', 'Stamp'],
+      invalidatesTags: (_res, _err, stamp_id) => [
+        'Stamps',
+        'Stamp',
+        { type: 'Stamps', id: stamp_id },
+      ],
     }),
 
     uploadStampImage: builder.mutation<
@@ -129,7 +137,11 @@ export const securityAssetsApi = apiSlice.injectEndpoints({
           body,
         };
       },
-      invalidatesTags: ['Stamps', 'Stamp'],
+      invalidatesTags: (_res, _err, { stamp_id }) => [
+        'Stamps',
+        'Stamp',
+        { type: 'Stamps', id: stamp_id },
+      ],
     }),
 
     // Signatures

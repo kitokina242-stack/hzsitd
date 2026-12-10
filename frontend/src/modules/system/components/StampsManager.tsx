@@ -15,6 +15,7 @@ import {
   Trash2,
   AlertCircle,
   RefreshCw,
+  Loader2,
 } from 'lucide-react';
 import {
   useGetStampsQuery,
@@ -28,6 +29,7 @@ import { useGetDirectoriesQuery } from '@/modules/authmodule/services/authApi';
 import { getApiError } from '@/modules/lettermodule/services/letters.api';
 import { useAppSelector } from '@/store';
 import { hasPermission } from '@/modules/authmodule/utils/permissions';
+import { useToast } from '@/components/ToastProvider';
 
 interface StampsManagerProps {
   onBackToDashboard: () => void;
@@ -42,6 +44,7 @@ export const StampsManager: React.FC<StampsManagerProps> = ({
 }) => {
   const currentUser = useAppSelector((state) => state.auth.user);
   const activeRole = useAppSelector((state) => state.auth.activeRole);
+  const toast = useToast();
   const canCreate = hasPermission(currentUser, activeRole, 'stamp.create');
   const canUpdate = hasPermission(currentUser, activeRole, 'stamp.update');
   const canDelete = hasPermission(currentUser, activeRole, 'stamp.delete');
@@ -49,12 +52,13 @@ export const StampsManager: React.FC<StampsManagerProps> = ({
   const { data: remoteData, isLoading, isError, error, refetch } = useGetStampsQuery();
   const [createStampApi, { isLoading: isCreating }] = useCreateStampMutation();
   const [updateStampApi, { isLoading: isUpdating }] = useUpdateStampMutation();
-  const [deleteStampApi] = useDeleteStampMutation();
+  const [deleteStampApi, { isLoading: isDeleting }] = useDeleteStampMutation();
   const [uploadStampImageApi, { isLoading: isUploading }] = useUploadStampImageMutation();
   const { data: dirsData } = useGetDirectoriesQuery();
 
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'inactive'>('all');
+  const [confirmDeactivateStamp, setConfirmDeactivateStamp] = useState<Stamp | null>(null);
 
   // Create / Edit modal state
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -166,6 +170,8 @@ export const StampsManager: React.FC<StampsManagerProps> = ({
         await uploadStampImageApi({ stamp_id: targetId, file: imageFile }).unwrap();
       }
 
+      await refetch();
+      toast.success(editingStamp ? 'Stamp updated successfully.' : 'Official stamp registered.');
       setIsModalOpen(false);
     } catch (err) {
       const apiErr = getApiError(err);
@@ -173,21 +179,26 @@ export const StampsManager: React.FC<StampsManagerProps> = ({
         setModalError(
           `Stamp record created, but image upload failed: ${apiErr.message}. Select an image and retry.`
         );
+        toast.error(`Stamp created, but image upload failed: ${apiErr.message}`);
       } else {
         setModalError(apiErr.message);
+        toast.error(apiErr.message || 'Could not save stamp.');
       }
     }
   };
 
-  const handleDeactivate = async (stamp: Stamp) => {
-    if (!confirm(`Deactivate stamp "${stamp.stamp_name}"? Existing letters keep it, but it cannot be used on new letters.`)) {
-      return;
-    }
+  const handleConfirmDeactivate = async () => {
+    if (!confirmDeactivateStamp) return;
     setActionFeedback('');
     try {
-      await deleteStampApi(stamp.stamp_id).unwrap();
+      await deleteStampApi(confirmDeactivateStamp.stamp_id).unwrap();
+      await refetch();
+      toast.success(`Stamp "${confirmDeactivateStamp.stamp_name}" deactivated.`);
+      setConfirmDeactivateStamp(null);
     } catch (err) {
-      setActionFeedback(getApiError(err).message);
+      const msg = getApiError(err).message;
+      setActionFeedback(msg);
+      toast.error(msg || 'Failed to deactivate stamp.');
     }
   };
 
@@ -370,7 +381,7 @@ export const StampsManager: React.FC<StampsManagerProps> = ({
                   {canDelete && stamp.is_active && (
                     <button
                       type="button"
-                      onClick={() => handleDeactivate(stamp)}
+                      onClick={() => setConfirmDeactivateStamp(stamp)}
                       className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-rose-600 hover:bg-rose-50 font-semibold transition cursor-pointer"
                       title="Deactivate stamp"
                     >
@@ -509,18 +520,52 @@ export const StampsManager: React.FC<StampsManagerProps> = ({
                 <button
                   type="submit"
                   disabled={busy}
-                  className="px-4 py-2 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl transition shadow-sm disabled:opacity-60 cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl transition shadow-sm disabled:opacity-60 cursor-pointer"
                 >
-                  {busy
-                    ? 'Saving & Uploading…'
-                    : createdId && !editingStamp
-                    ? 'Retry Image Upload'
-                    : editingStamp
-                    ? 'Save Changes'
-                    : 'Register Seal'}
+                  {busy && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                  <span>
+                    {busy
+                      ? 'Saving…'
+                      : createdId && !editingStamp
+                      ? 'Retry Image Upload'
+                      : editingStamp
+                      ? 'Save Changes'
+                      : 'Register Stamp'}
+                  </span>
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Deactivate Confirmation Modal */}
+      {confirmDeactivateStamp && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
+          <div className="bg-white rounded-2xl max-w-sm w-full p-6 shadow-2xl border border-slate-200 space-y-4">
+            <h3 className="text-base font-bold text-slate-900">Deactivate Official Stamp?</h3>
+            <p className="text-xs text-slate-600 leading-relaxed">
+              Deactivate <strong>{confirmDeactivateStamp.stamp_name}</strong>? Existing letters keep this stamp, but it will no longer appear when composing new letters.
+            </p>
+            <div className="flex items-center justify-end gap-2 pt-2">
+              <button
+                type="button"
+                disabled={isDeleting}
+                onClick={() => setConfirmDeactivateStamp(null)}
+                className="px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 rounded-xl transition cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={isDeleting}
+                onClick={handleConfirmDeactivate}
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold text-white bg-rose-600 hover:bg-rose-700 rounded-xl transition disabled:opacity-60 cursor-pointer"
+              >
+                {isDeleting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                <span>{isDeleting ? 'Deactivating…' : 'Deactivate Stamp'}</span>
+              </button>
+            </div>
           </div>
         </div>
       )}

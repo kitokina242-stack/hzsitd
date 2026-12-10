@@ -13,6 +13,7 @@ import {
   AlertCircle,
   RefreshCw,
   Power,
+  Loader2,
 } from 'lucide-react';
 import {
   useGetSignaturesQuery,
@@ -24,6 +25,7 @@ import {
 import { getApiError } from '@/modules/lettermodule/services/letters.api';
 import { useAppSelector } from '@/store';
 import { hasPermission } from '@/modules/authmodule/utils/permissions';
+import { useToast } from '@/components/ToastProvider';
 
 interface SignaturesManagerProps {
   onBackToDashboard: () => void;
@@ -42,6 +44,7 @@ export const SignaturesManager: React.FC<SignaturesManagerProps> = ({
 }) => {
   const currentUser = useAppSelector((state) => state.auth.user);
   const activeRole = useAppSelector((state) => state.auth.activeRole);
+  const toast = useToast();
   const canCreate = hasPermission(currentUser, activeRole, 'signature.create');
   const canUpdate = hasPermission(currentUser, activeRole, 'signature.update');
 
@@ -52,6 +55,7 @@ export const SignaturesManager: React.FC<SignaturesManagerProps> = ({
 
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'inactive'>('all');
+  const [togglingId, setTogglingId] = useState<number | null>(null);
 
   // Create / Upload modal
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -120,9 +124,13 @@ export const SignaturesManager: React.FC<SignaturesManagerProps> = ({
       }
       try {
         await uploadImageApi({ signature_id: uploadingFor.signature_id, file: imageFile }).unwrap();
+        await refetch();
+        toast.success('Signature image uploaded successfully.');
         setIsModalOpen(false);
       } catch (err) {
-        setModalError(getApiError(err).message);
+        const msg = getApiError(err).message;
+        setModalError(msg);
+        toast.error(msg || 'Failed to upload signature image.');
       }
       return;
     }
@@ -146,26 +154,37 @@ export const SignaturesManager: React.FC<SignaturesManagerProps> = ({
       if (imageFile && id !== null) {
         await uploadImageApi({ signature_id: id, file: imageFile }).unwrap();
       }
+      await refetch();
+      toast.success('Signature registered successfully.');
       setIsModalOpen(false);
     } catch (err) {
       const msg = getApiError(err).message;
       if (id !== null && imageFile) {
         setModalError(`Signature registered, but image upload failed: ${msg}. Try again.`);
+        toast.error(`Signature created, but image upload failed: ${msg}`);
       } else {
         setModalError(msg);
+        toast.error(msg || 'Could not register signature.');
       }
     }
   };
 
   const handleToggleActive = async (sig: Signature) => {
     setActionError('');
+    setTogglingId(sig.signature_id);
     try {
       await updateSignatureApi({
         signature_id: sig.signature_id,
         is_active: !sig.is_active,
       }).unwrap();
+      await refetch();
+      toast.success(sig.is_active ? 'Signature disabled.' : 'Signature enabled.');
     } catch (err) {
-      setActionError(getApiError(err).message);
+      const msg = getApiError(err).message;
+      setActionError(msg);
+      toast.error(msg || 'Could not update signature status.');
+    } finally {
+      setTogglingId(null);
     }
   };
 
@@ -353,16 +372,27 @@ export const SignaturesManager: React.FC<SignaturesManagerProps> = ({
                   {canUpdate && (
                     <button
                       type="button"
+                      disabled={togglingId === sig.signature_id}
                       onClick={() => handleToggleActive(sig)}
-                      className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg font-semibold transition cursor-pointer ${
+                      className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg font-semibold transition cursor-pointer disabled:opacity-60 ${
                         sig.is_active
                           ? 'text-amber-700 hover:bg-amber-50'
                           : 'text-emerald-700 hover:bg-emerald-50'
                       }`}
                       title={sig.is_active ? 'Deactivate' : 'Activate'}
                     >
-                      <Power className="w-3 h-3" />
-                      <span>{sig.is_active ? 'Disable' : 'Enable'}</span>
+                      {togglingId === sig.signature_id ? (
+                        <Loader2 className="w-3 h-3 animate-spin" />
+                      ) : (
+                        <Power className="w-3 h-3" />
+                      )}
+                      <span>
+                        {togglingId === sig.signature_id
+                          ? 'Updating…'
+                          : sig.is_active
+                          ? 'Disable'
+                          : 'Enable'}
+                      </span>
                     </button>
                   )}
                 </div>
@@ -478,15 +508,18 @@ export const SignaturesManager: React.FC<SignaturesManagerProps> = ({
                 <button
                   type="submit"
                   disabled={busy}
-                  className="px-4 py-2 text-xs font-bold text-white bg-purple-600 hover:bg-purple-700 rounded-xl transition shadow-sm disabled:opacity-60 cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold text-white bg-purple-600 hover:bg-purple-700 rounded-xl transition shadow-sm disabled:opacity-60 cursor-pointer"
                 >
-                  {busy
-                    ? 'Uploading…'
-                    : uploadingFor
-                    ? 'Upload Signature Image'
-                    : createdId
-                    ? 'Retry Image Upload'
-                    : 'Register Signature'}
+                  {busy && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                  <span>
+                    {busy
+                      ? 'Saving…'
+                      : uploadingFor
+                      ? 'Upload Signature Image'
+                      : createdId
+                      ? 'Retry Image Upload'
+                      : 'Register Signature'}
+                  </span>
                 </button>
               </div>
             </form>

@@ -17,12 +17,13 @@ export interface CreateDirectoryRequest {
 
 export interface DirectoryUser {
   user_id: number;
+  employee_number?: string;
   first_name: string;
   last_name: string;
   email: string;
   phone?: string;
-  role_id: number;
-  role_name: string;
+  role_id?: number;
+  role_name?: string;
   account_status: string;
 }
 
@@ -159,8 +160,17 @@ export const directoryApi = apiSlice.injectEndpoints({
       invalidatesTags: ['Directories'],
     }),
 
-    getDirectoryUsers: builder.query<{ success: boolean; data: DirectoryUser[] }, number>({
-      query: (id) => `/directories/${id}/users`,
+    getDirectoryUsers: builder.query<
+      { success: boolean; data: DirectoryUser[] },
+      number | { id: number; q?: string }
+    >({
+      query: (arg) => {
+        const id = typeof arg === 'number' ? arg : arg.id;
+        const q = typeof arg === 'number' ? undefined : arg.q;
+        return q
+          ? `/directories/${id}/users?q=${encodeURIComponent(q)}&limit=10`
+          : `/directories/${id}/users`;
+      },
       transformResponse: (response: any) => {
         const rawList = Array.isArray(response?.data)
           ? response.data
@@ -172,7 +182,9 @@ export const directoryApi = apiSlice.injectEndpoints({
           data: rawList,
         };
       },
-      providesTags: (_res, _err, id) => [{ type: 'Directories', id }],
+      providesTags: (_res, _err, arg) => [
+        { type: 'Directories', id: typeof arg === 'number' ? arg : arg.id },
+      ],
     }),
   }),
 });

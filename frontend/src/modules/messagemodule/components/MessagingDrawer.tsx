@@ -39,7 +39,10 @@ import {
   MessageAttachment,
 } from '@/modules/messagemodule/services/messageApi';
 import { useGetUsersQuery } from '@/modules/authmodule/services/authApi';
+import { useLtrGetRecipientsQuery } from '@/modules/lettermodule/services/letters.api';
+import { hasPermission } from '@/modules/authmodule/utils/permissions';
 import { useSocket } from '@/modules/messagemodule/hooks/useSocket';
+import { useToast } from '@/components/ToastProvider';
 import { User } from '@/types/auth';
 
 const API_BASE_URL =
@@ -188,44 +191,73 @@ export const MessagingDrawer: React.FC<MessagingDrawerProps> = ({
   initialLetterSubject
 }) => {
   const currentUser = useAppSelector((state) => state.auth.user);
+  const activeRole = useAppSelector((state) => state.auth.activeRole);
   const authToken = useAppSelector((state) => state.auth.token);
   const currentUserId = currentUser?.id ?? currentUser?.user_id ?? 1;
   const { socket, isConnected } = useSocket();
+  const toast = useToast();
+  const canReadAllUsers = hasPermission(currentUser, activeRole, 'user.read');
 
   // RTK Query: Live Conversations & Users
   const {
     data: convData,
     isLoading: isConvLoading,
     refetch: refetchConversations
-  } = useGetConversationsQuery(undefined, { skip: !isOpen });
+  } = useGetConversationsQuery(undefined, {
+    skip: !isOpen,
+    pollingInterval: !isOpen || isConnected ? 0 : 5000,
+    skipPollingIfUnfocused: true,
+  });
 
-  const { data: usersData, isLoading: isUsersLoading } = useGetUsersQuery(undefined, { skip: !isOpen });
+  const { data: usersData, isLoading: isUsersLoading } = useGetUsersQuery(undefined, {
+    skip: !isOpen || !canReadAllUsers,
+  });
+  const { data: recipientsData, isLoading: isRecipientsLoading } = useLtrGetRecipientsQuery('', {
+    skip: !isOpen,
+  });
 
   const [createConversationApi, { isLoading: isCreatingConv }] = useCreateConversationMutation();
   const [sendMessageApi, { isLoading: isSending }] = useSendMessageMutation();
   const [uploadMessageAttachmentApi, { isLoading: isUploadingAttachment }] =
     useUploadMessageAttachmentMutation();
 
-  // Normalize Users List (Live API + Fallback to government personas if offline)
+  // Normalize Users List (Live /users when permitted + /letters/recipients fallback)
   const availableUsers: User[] = useMemo(() => {
+    const recipientById = new Map((recipientsData || []).map((r) => [Number(r.user_id), r]));
     const list: User[] = [];
     if (usersData?.data && usersData.data.length > 0) {
       usersData.data.forEach((u: any) => {
+        const uid = Number(u.id ?? u.user_id);
+        const recMeta = recipientById.get(uid);
         list.push({
-          id: u.id ?? u.user_id,
-          user_id: u.user_id ?? u.id,
+          id: uid,
+          user_id: uid,
           full_name: u.full_name || `${u.first_name || ''} ${u.last_name || ''}`.trim() || u.email,
-          username: u.username || u.email?.split('@')[0] || `user_${u.id}`,
+          username: u.username || u.email?.split('@')[0] || `user_${uid}`,
           email: u.email || '',
           role: u.role || 'Officer',
-          position_title: u.position_title || u.role || 'Staff Member',
-          directory_name: u.directory_name || u.directory?.name || 'Science & IT Dept'
+          position_title: u.position_title || recMeta?.role_name || u.role || 'Staff Member',
+          directory_name: u.directory_name || recMeta?.directory_name || u.directory?.name || 'HZSITD'
+        });
+      });
+    } else if (Array.isArray(recipientsData) && recipientsData.length > 0) {
+      recipientsData.forEach((r) => {
+        list.push({
+          id: Number(r.user_id),
+          user_id: Number(r.user_id),
+          full_name: r.full_name,
+          username: r.email?.split('@')[0] || `user_${r.user_id}`,
+          email: r.email,
+          role: 'Officer',
+          position_title: r.role_name || 'Staff Member',
+          directory_id: r.directory_id,
+          directory_name: r.directory_name,
         });
       });
     }
 
     return list;
-  }, [usersData]);
+  }, [usersData, recipientsData]);
 
   // Real conversations from Live API
   const conversations: Conversation[] = useMemo(() => {
@@ -267,7 +299,9 @@ export const MessagingDrawer: React.FC<MessagingDrawerProps> = ({
     isLoading: isMessagesLoading,
     refetch: refetchMessages
   } = useGetMessagesQuery(activeConvId as number, {
-    skip: !isOpen || !activeConvId
+    skip: !isOpen || !activeConvId,
+    pollingInterval: !isOpen || !activeConvId || isConnected ? 0 : 4000,
+    skipPollingIfUnfocused: true,
   });
 
   // Automatically select the first conversation when list loads
@@ -290,12 +324,25 @@ export const MessagingDrawer: React.FC<MessagingDrawerProps> = ({
     }
   }, [initialLetterId, initialLetterSubject, isOpen]);
 
-  // Sync messages from Remote API
+  // Sync messages from Remote API without dropping in-flight optimistic messages
   useEffect(() => {
     if (remoteMessagesData?.data) {
-      setLocalMessages(remoteMessagesData.data);
+      setLocalMessages((prev) => {
+        const remote = remoteMessagesData.data;
+        const pendingOptimistic = prev.filter(
+          (m) => m.message_id < 0 && m.conversation_id === activeConvId
+        );
+        if (pendingOptimistic.length === 0) return remote;
+        const unmatched = pendingOptimistic.filter(
+          (opt) =>
+            !remote.some(
+              (r) => r.sender_id === opt.sender_id && r.message_text === opt.message_text
+            )
+        );
+        return [...remote, ...unmatched];
+      });
     }
-  }, [remoteMessagesData]);
+  }, [remoteMessagesData, activeConvId]);
 
   // Update cached direct conversation title from activeMembersData
   useEffect(() => {
@@ -443,6 +490,11 @@ export const MessagingDrawer: React.FC<MessagingDrawerProps> = ({
       }).unwrap();
 
       const realMessageId = res.data?.message_id;
+      if (realMessageId) {
+        setLocalMessages((prev) =>
+          prev.map((m) => (m.message_id === tempId ? { ...res.data, attachments: m.attachments } : m))
+        );
+      }
       const uploadedAttachments: MessageAttachment[] = [];
 
       if (realMessageId && filesToUpload.length > 0) {
@@ -488,8 +540,9 @@ export const MessagingDrawer: React.FC<MessagingDrawerProps> = ({
         });
       }
     } catch (err: any) {
-      console.warn('Live API send message failed; local state preserved', err);
-      setAttachmentError('Could not deliver message to server.');
+      const msg = err?.data?.error?.message || err?.data?.message || 'Could not send message.';
+      setAttachmentError(msg);
+      toast.error(msg);
     }
   };
 

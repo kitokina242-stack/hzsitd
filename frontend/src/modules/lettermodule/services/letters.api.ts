@@ -49,7 +49,14 @@ const listTags = (r?: LetterListResult) =>
     ? [...r.letters.map((l) => ({ type: 'Letter' as const, id: l.letter_id })), LIST, 'Letters' as const]
     : [LIST, 'Letters' as const];
 
-const touch = (letter_id: number) => [{ type: 'Letter' as const, id: letter_id }, LIST, 'Letters' as const, 'Stats' as const];
+const touch = (letter_id: number) => [
+  { type: 'Letter' as const, id: letter_id },
+  LIST,
+  'Letters' as const,
+  'Stats' as const,
+  'Notifications' as const,
+  'Audit' as const,
+];
 
 export const lettersApi = apiSlice.injectEndpoints({
   overrideExisting: false,
@@ -90,7 +97,7 @@ export const lettersApi = apiSlice.injectEndpoints({
       ltrCreateLetter: build.mutation<ApiLetter, FormData>({
         query: (body) => ({ url: '/letters', method: 'POST', body, timeout: 120_000 }),
         transformResponse: (res: unknown) => unwrap<ApiLetter>(res),
-        invalidatesTags: [LIST, 'Letters', 'Stats'],
+        invalidatesTags: [LIST, 'Letters', 'Stats', 'Notifications', 'Audit'],
       }),
 
       ltrUpdateLetter: build.mutation<ApiLetter, { letter_id: number; body: FormData }>({

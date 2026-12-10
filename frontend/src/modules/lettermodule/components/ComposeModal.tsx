@@ -19,9 +19,11 @@ import {
   ExternalLink,
   Paperclip,
   ShieldCheck,
+  Loader2,
 } from 'lucide-react';
 import { getApiError, useLtrCreateLetterMutation } from '../services/letters.api';
 import { useLetterLookups } from '../hooks/useLetterLookups';
+import { useToast } from '@/components/ToastProvider';
 import type {
   ApiLetter,
   FieldErrors,
@@ -113,6 +115,7 @@ export const ComposeModal: React.FC<ComposeModalProps> = ({
   const [scannerOpen, setScannerOpen] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
 
+  const toast = useToast();
   const lookups = useLetterLookups(!isOpen);
   const [createLetter, { isLoading: isSending }] = useLtrCreateLetterMutation();
 
@@ -189,7 +192,17 @@ export const ComposeModal: React.FC<ComposeModalProps> = ({
     const v = values;
     if (!v.subject.trim()) e.subject = 'Enter a subject';
     else if (v.subject.length > 255) e.subject = 'Use 255 characters or fewer';
-    if (!v.recipient) e.recipient = 'Choose who receives the letter';
+    if (!v.recipient) {
+      e.recipient = 'Choose who receives the letter';
+    } else if (
+      !lookups.recipients.some(
+        (r) =>
+          Number(r.user_id) === Number(v.recipient!.user_id) &&
+          Number(r.directory_id) === Number(v.recipient!.directory_id)
+      )
+    ) {
+      e.recipient = 'Selected recipient is not allowed under your role routing policy.';
+    }
     if (isGenerated && v.signature_id === '') e.signature_id = 'Choose your signature';
     if (isGenerated && v.stamp_id === '') e.stamp_id = 'Choose an official stamp';
     if (isGenerated && !v.letter_content.trim()) e.letter_content = 'Write the letter text';
@@ -235,6 +248,10 @@ export const ComposeModal: React.FC<ComposeModalProps> = ({
     try {
       const created = await createLetter(buildFormData()).unwrap();
       setSent(created);
+      toast.success(
+        `Letter ${created.tracking_number || ''} sent successfully.`,
+        'Letter Dispatched'
+      );
     } catch (err) {
       const apiError = getApiError(err);
       const fromServer: FieldErrors = {};
@@ -243,6 +260,7 @@ export const ComposeModal: React.FC<ComposeModalProps> = ({
       });
       setErrors(fromServer);
       setFormError(apiError.message);
+      toast.error(apiError.message || 'Could not send letter.');
     }
   };
 
@@ -483,6 +501,7 @@ export const ComposeModal: React.FC<ComposeModalProps> = ({
                   isLoading={lookups.isLoadingRecipients}
                   error={errors.recipient}
                   loadError={lookups.recipientError}
+                  helperText={lookups.routingPolicyHint}
                 />
 
                 <div>
@@ -707,8 +726,12 @@ export const ComposeModal: React.FC<ComposeModalProps> = ({
                   disabled={isSending}
                   className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 px-5 py-2 text-xs font-bold text-white shadow-sm disabled:opacity-60 transition cursor-pointer"
                 >
-                  <Send className="w-3.5 h-3.5" />
-                  <span>{isSending ? 'Dispatching…' : 'Send Official Letter'}</span>
+                  {isSending ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Send className="w-3.5 h-3.5" />
+                  )}
+                  <span>{isSending ? 'Sending…' : 'Send Official Letter'}</span>
                 </button>
               </div>
             </div>

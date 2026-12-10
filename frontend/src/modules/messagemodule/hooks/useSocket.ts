@@ -82,6 +82,28 @@ export function useSocket() {
       dispatch(apiSlice.util.invalidateTags(['Letters']));
     };
 
+    const handleLetterUpdated = () => {
+      dispatch(apiSlice.util.invalidateTags(['Letters', { type: 'Letter', id: 'LIST' }, 'Stats', 'Notifications']));
+    };
+
+    const handleAssetUpdated = () => {
+      dispatch(apiSlice.util.invalidateTags(['Templates', 'Stamps', 'Stamp', 'Signatures']));
+    };
+
+    const handleNotificationNew = (data: { title?: string; message?: string; reference_no?: string }) => {
+      if (data?.title && data?.message) {
+        dispatch(
+          addNotification({
+            title: data.title,
+            message: data.message,
+            type: 'info',
+            referenceNo: data.reference_no,
+          })
+        );
+      }
+      dispatch(apiSlice.util.invalidateTags(['Notifications']));
+    };
+
     if (socket.connected) {
       handleConnect();
     }
@@ -89,15 +111,21 @@ export function useSocket() {
     socket.on('connect', handleConnect);
     socket.on('disconnect', handleDisconnect);
     socket.on('letter:created', handleLetterCreated);
+    socket.on('letter:updated', handleLetterUpdated);
     socket.on('letter:action', handleLetterAction);
     socket.on('letter:comment', handleLetterComment);
+    socket.on('asset:updated', handleAssetUpdated);
+    socket.on('notification:new', handleNotificationNew);
 
     return () => {
       socket.off('connect', handleConnect);
       socket.off('disconnect', handleDisconnect);
       socket.off('letter:created', handleLetterCreated);
+      socket.off('letter:updated', handleLetterUpdated);
       socket.off('letter:action', handleLetterAction);
       socket.off('letter:comment', handleLetterComment);
+      socket.off('asset:updated', handleAssetUpdated);
+      socket.off('notification:new', handleNotificationNew);
       socketSubscribers -= 1;
       if (socketSubscribers <= 0 && sharedSocket) {
         sharedSocket.disconnect();

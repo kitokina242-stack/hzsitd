@@ -41,7 +41,9 @@ import {
   ExternalLink,
   Upload,
   Plus,
+  Loader2,
 } from 'lucide-react';
+import { useToast } from '@/components/ToastProvider';
 
 interface FullDocumentModalProps {
   letterId: number | null;
@@ -62,6 +64,7 @@ export const FullDocumentModal: React.FC<FullDocumentModalProps> = ({
   const attachInputRef = useRef<HTMLInputElement>(null);
   const frameRef = useRef<HTMLIFrameElement>(null);
   const currentUser = useAppSelector((state) => state.auth.user);
+  const toast = useToast();
 
   useEffect(() => {
     if (isOpen && initialTab) {
@@ -174,9 +177,9 @@ export const FullDocumentModal: React.FC<FullDocumentModalProps> = ({
     });
     try {
       await attachFiles({ id: letterId, formData }).unwrap();
+      toast.success('Attachment uploaded successfully.');
     } catch (err) {
-      console.error('Failed to attach files:', err);
-      alert('Failed to upload attachment.');
+      toast.error(getApiError(err).message || 'Failed to upload attachment.');
     }
   };
 
@@ -184,9 +187,10 @@ export const FullDocumentModal: React.FC<FullDocumentModalProps> = ({
     if (!letterId) return;
     try {
       await executeAction({ id: letterId, action, notes }).unwrap();
+      toast.success('Letter status updated.');
       onClose();
     } catch (err) {
-      console.error('Failed to execute action:', err);
+      toast.error(getApiError(err).message || 'Could not execute action.');
     }
   };
 
@@ -199,8 +203,9 @@ export const FullDocumentModal: React.FC<FullDocumentModalProps> = ({
         comment_type: 'Minute',
       }).unwrap();
       setMinuteText('');
+      toast.success('Note added to letter.');
     } catch (err) {
-      console.error('Failed to add minute:', err);
+      toast.error(getApiError(err).message || 'Could not add note.');
     }
   };
 
@@ -724,10 +729,14 @@ export const FullDocumentModal: React.FC<FullDocumentModalProps> = ({
                       type="button"
                       onClick={handleAddMinute}
                       disabled={isCommentLoading || !minuteText.trim()}
-                      className="inline-flex items-center gap-1.5 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-xl transition disabled:opacity-50"
+                      className="inline-flex items-center gap-1.5 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-xl transition disabled:opacity-50 cursor-pointer"
                     >
-                      <Send className="w-3.5 h-3.5" />
-                      <span>{isCommentLoading ? 'Recording…' : 'Add Minute'}</span>
+                      {isCommentLoading ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Send className="w-3.5 h-3.5" />
+                      )}
+                      <span>{isCommentLoading ? 'Saving…' : 'Add Note'}</span>
                     </button>
                   </div>
                 </div>
@@ -766,13 +775,20 @@ export const FullDocumentModal: React.FC<FullDocumentModalProps> = ({
                     setStatusFeedback('');
                     try {
                       await receiveLetterApi(letterId).unwrap();
+                      toast.success('Letter marked as received.');
                     } catch (err) {
-                      setStatusFeedback(getApiError(err).message);
+                      const msg = getApiError(err).message;
+                      setStatusFeedback(msg);
+                      toast.error(msg || 'Failed to mark letter as received.');
                     }
                   }}
                   className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs transition shadow-xs cursor-pointer disabled:opacity-50"
                 >
-                  <CheckCircle2 className="w-4 h-4" />
+                  {isReceiving ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <CheckCircle2 className="w-4 h-4" />
+                  )}
                   <span>{isReceiving ? 'Marking…' : 'Mark as Received'}</span>
                 </button>
               )}
@@ -785,13 +801,16 @@ export const FullDocumentModal: React.FC<FullDocumentModalProps> = ({
                   setStatusFeedback('');
                   try {
                     await closeLetterApi({ letter_id: letterId }).unwrap();
+                    toast.success('Letter closed successfully.');
                   } catch (err) {
-                    setStatusFeedback(getApiError(err).message);
+                    const msg = getApiError(err).message;
+                    setStatusFeedback(msg);
+                    toast.error(msg || 'Failed to close letter.');
                   }
                 }}
                 className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-900 text-white font-bold text-xs transition shadow-xs cursor-pointer disabled:opacity-50"
               >
-                <Check className="w-4 h-4" />
+                {isClosing ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />}
                 <span>{isClosing ? 'Closing…' : 'Close Letter'}</span>
               </button>
             )}
@@ -804,13 +823,20 @@ export const FullDocumentModal: React.FC<FullDocumentModalProps> = ({
                   setStatusFeedback('');
                   try {
                     await archiveLetterApi(letterId).unwrap();
+                    toast.success('Letter moved to archive.');
                   } catch (err) {
-                    setStatusFeedback(getApiError(err).message);
+                    const msg = getApiError(err).message;
+                    setStatusFeedback(msg);
+                    toast.error(msg || 'Failed to archive letter.');
                   }
                 }}
                 className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs transition shadow-xs cursor-pointer disabled:opacity-50"
               >
-                <Check className="w-4 h-4" />
+                {isArchiving ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <Check className="w-4 h-4" />
+                )}
                 <span>{isArchiving ? 'Archiving…' : 'Archive Letter'}</span>
               </button>
             )}
@@ -823,13 +849,20 @@ export const FullDocumentModal: React.FC<FullDocumentModalProps> = ({
                   setStatusFeedback('');
                   try {
                     await unarchiveLetterApi(letterId).unwrap();
+                    toast.success('Letter restored from archive.');
                   } catch (err) {
-                    setStatusFeedback(getApiError(err).message);
+                    const msg = getApiError(err).message;
+                    setStatusFeedback(msg);
+                    toast.error(msg || 'Failed to restore letter.');
                   }
                 }}
                 className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-800 font-bold text-xs transition cursor-pointer disabled:opacity-50"
               >
-                <RotateCcw className="w-3.5 h-3.5" />
+                {isUnarchiving ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <RotateCcw className="w-3.5 h-3.5" />
+                )}
                 <span>{isUnarchiving ? 'Restoring…' : 'Unarchive Letter'}</span>
               </button>
             )}
@@ -840,10 +873,14 @@ export const FullDocumentModal: React.FC<FullDocumentModalProps> = ({
                   type="button"
                   onClick={() => handleAction('endorse_and_sign', 'Officially endorsed.')}
                   disabled={isActionLoading}
-                  className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs transition shadow-xs"
+                  className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs transition shadow-xs disabled:opacity-60 cursor-pointer"
                 >
-                  <ShieldCheck className="w-4 h-4" />
-                  <span>Endorse &amp; Apply Digital Seal</span>
+                  {isActionLoading ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <ShieldCheck className="w-4 h-4" />
+                  )}
+                  <span>{isActionLoading ? 'Signing…' : 'Approve & Sign'}</span>
                 </button>
               )}
 
@@ -854,19 +891,27 @@ export const FullDocumentModal: React.FC<FullDocumentModalProps> = ({
                     type="button"
                     onClick={() => handleAction('return_for_revision', 'Returned for corrections.')}
                     disabled={isActionLoading}
-                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-red-50 hover:bg-red-100 text-red-700 font-bold text-xs transition border border-red-200"
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-red-50 hover:bg-red-100 text-red-700 font-bold text-xs transition border border-red-200 disabled:opacity-60 cursor-pointer"
                   >
-                    <RotateCcw className="w-3.5 h-3.5" />
-                    <span>Return for Revision</span>
+                    {isActionLoading ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <RotateCcw className="w-3.5 h-3.5" />
+                    )}
+                    <span>Return</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => handleAction('approve_to_head', 'Approved and forwarded.')}
                     disabled={isActionLoading}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs transition shadow-sm"
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs transition shadow-sm disabled:opacity-60 cursor-pointer"
                   >
-                    <CheckCircle2 className="w-4 h-4" />
-                    <span>Approve &amp; Forward</span>
+                    {isActionLoading ? (
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    ) : (
+                      <CheckCircle2 className="w-4 h-4" />
+                    )}
+                    <span>{isActionLoading ? 'Approving…' : 'Approve & Forward'}</span>
                   </button>
                 </>
               )}
