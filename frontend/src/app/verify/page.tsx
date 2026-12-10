@@ -48,7 +48,17 @@ function VerifyContent() {
   const [timeline, setTimeline] = useState<TimelineEvent[]>([]);
 
   const fetchVerification = async (ref: string) => {
-    if (!ref.trim()) return;
+    const trimmed = ref.trim();
+    if (!trimmed) {
+      setError('Please enter a tracking or reference number to verify.');
+      setLetterData(null);
+      return;
+    }
+    if (trimmed.length < 3 || trimmed.length > 100) {
+      setError('Tracking reference must be between 3 and 100 characters.');
+      setLetterData(null);
+      return;
+    }
     setLoading(true);
     setError(null);
     try {
@@ -58,7 +68,7 @@ function VerifyContent() {
         if (t && !t.startsWith('mock-token-')) headers.Authorization = `Bearer ${t}`;
       } catch {}
       const res = await fetch(
-        `${API_BASE}/letters/track/${encodeURIComponent(ref.trim())}`,
+        `${API_BASE}/letters/track/${encodeURIComponent(trimmed)}`,
         { headers }
       );
       const body = await res.json();
@@ -155,13 +165,15 @@ function VerifyContent() {
               e.preventDefault();
               fetchVerification(inputRef);
             }}
+            noValidate
             className="flex gap-3"
           >
             <div className="relative flex-1">
               <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
-                placeholder="Enter Reference Number (e.g. HZSITD/OUT/2026/001)"
+                maxLength={100}
+                placeholder="Enter Reference Number (e.g. LTR-2026-000001)"
                 value={inputRef}
                 onChange={(e) => setInputRef(e.target.value)}
                 className="w-full pl-10 pr-4 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono focus:ring-2 focus:ring-emerald-600 focus:outline-none"
@@ -169,8 +181,8 @@ function VerifyContent() {
             </div>
             <button
               type="submit"
-              disabled={loading}
-              className="px-6 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition shadow-xs disabled:opacity-50"
+              disabled={loading || inputRef.trim().length < 3}
+              className="px-6 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition shadow-xs disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
             >
               {loading ? 'Verifying...' : 'Verify'}
             </button>

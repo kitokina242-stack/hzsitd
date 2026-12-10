@@ -31,6 +31,15 @@ import { getApiError } from '@/modules/lettermodule/services/letters.api';
 import { resolveTemplateUrl, DEFAULT_TEMPLATE, renderTemplate } from '@/modules/lettermodule/utils/letterTemplate';
 import LetterPreviewModal from '@/modules/lettermodule/components/LetterPreviewModal';
 import { useToast } from '@/components/ToastProvider';
+import { validateDocumentFile, validateTextRange } from '@/utils/validation';
+
+const TEMPLATE_EXTENSIONS = ['.html', '.htm', '.doc', '.docx', '.pdf'];
+const TEMPLATE_MIME_TYPES = [
+  'text/html',
+  'application/msword',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  'application/pdf',
+];
 
 interface TemplatesManagerProps {
   onBackToDashboard: () => void;
@@ -62,6 +71,8 @@ export const TemplatesManager: React.FC<TemplatesManagerProps> = ({ onBackToDash
   const [file, setFile] = useState<File | null>(null);
   const [savedId, setSavedId] = useState<number | null>(null);
   const [modalError, setModalError] = useState('');
+  const [nameError, setNameError] = useState('');
+  const [fileError, setFileError] = useState('');
   const [actionError, setActionError] = useState('');
 
   // Preview Modal
@@ -96,6 +107,8 @@ export const TemplatesManager: React.FC<TemplatesManagerProps> = ({ onBackToDash
     setFile(null);
     setSavedId(null);
     setModalError('');
+    setNameError('');
+    setFileError('');
     setIsModalOpen(true);
   };
 
@@ -108,15 +121,67 @@ export const TemplatesManager: React.FC<TemplatesManagerProps> = ({ onBackToDash
     setFile(null);
     setSavedId(null);
     setModalError('');
+    setNameError('');
+    setFileError('');
     setIsModalOpen(true);
   };
+
+  const handleTemplateFileChange = (nextFile: File | null) => {
+    setModalError('');
+    const err = validateDocumentFile(nextFile, {
+      required: false,
+      allowedExtensions: TEMPLATE_EXTENSIONS,
+      allowedMimeTypes: TEMPLATE_MIME_TYPES,
+      maxMb: 10,
+      label: 'template file',
+    });
+    if (err) {
+      setFileError(err);
+      setFile(null);
+      return;
+    }
+    setFileError('');
+    setFile(nextFile);
+  };
+
+  const isCreateMode = !editingTpl && savedId === null;
+  const requiresFile = isCreateMode || (Boolean(editingTpl) && !editingTpl?.template_storage_key);
+  const nameTrimmed = name.trim();
+  const isFormComplete =
+    nameTrimmed.length >= 2 &&
+    nameTrimmed.length <= 255 &&
+    !fileError &&
+    (!requiresFile || Boolean(file));
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     setModalError('');
 
-    if (!name.trim()) {
-      setModalError('Template title is required.');
+    const titleErr = validateTextRange(name, {
+      label: 'Template title',
+      required: true,
+      min: 2,
+      max: 255,
+    });
+    const docErr = validateDocumentFile(file, {
+      required: requiresFile,
+      allowedExtensions: TEMPLATE_EXTENSIONS,
+      allowedMimeTypes: TEMPLATE_MIME_TYPES,
+      maxMb: 10,
+      label: 'template file (.html, .htm, .doc, .docx, or .pdf)',
+    });
+    const descErr = validateTextRange(desc, {
+      label: 'Description',
+      required: false,
+      min: 0,
+      max: 1000,
+    });
+
+    setNameError(titleErr || '');
+    setFileError(docErr || '');
+
+    if (titleErr || docErr || descErr) {
+      setModalError(titleErr || docErr || descErr || 'Please fix the highlighted fields.');
       return;
     }
 
@@ -405,7 +470,7 @@ export const TemplatesManager: React.FC<TemplatesManagerProps> = ({ onBackToDash
               </button>
             </div>
 
-            <form onSubmit={handleSave} className="mt-4 space-y-4">
+            <form onSubmit={handleSave} noValidate className="mt-4 space-y-4">
               {modalError && (
                 <div className="flex items-start gap-2 rounded-xl bg-rose-50 border border-rose-200 p-3 text-xs text-rose-700">
                   <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
@@ -424,9 +489,18 @@ export const TemplatesManager: React.FC<TemplatesManagerProps> = ({ onBackToDash
                   placeholder="e.g. Official Amharic Letter Template"
                   value={name}
                   disabled={savedId !== null}
-                  onChange={(e) => setName(e.target.value)}
-                  className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-500 focus:outline-none"
+                  onChange={(e) => {
+                    setName(e.target.value);
+                    if (nameError) setNameError('');
+                    if (modalError) setModalError('');
+                  }}
+                  className={`w-full px-3 py-2 text-xs bg-slate-50 border rounded-xl focus:ring-2 focus:ring-blue-500 focus:outline-none ${
+                    nameError ? 'border-rose-400' : 'border-slate-200'
+                  }`}
                 />
+                {nameError && (
+                  <p className="mt-1 text-[11px] font-medium text-rose-600">{nameError}</p>
+                )}
               </div>
 
               <div>
@@ -435,6 +509,7 @@ export const TemplatesManager: React.FC<TemplatesManagerProps> = ({ onBackToDash
                 </label>
                 <textarea
                   rows={2}
+                  maxLength={1000}
                   placeholder="Specify when this template should be used..."
                   value={desc}
                   disabled={savedId !== null}
@@ -464,9 +539,13 @@ export const TemplatesManager: React.FC<TemplatesManagerProps> = ({ onBackToDash
 
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                  Template File (.html, .htm, .docx, .pdf)
+                  Template File (.html, .htm, .docx, .pdf) {requiresFile ? '*' : '(Optional)'}
                 </label>
-                <label className="flex items-center gap-3 p-3 rounded-xl border-2 border-dashed border-slate-200 bg-slate-50 hover:border-blue-500 cursor-pointer transition">
+                <label
+                  className={`flex items-center gap-3 p-3 rounded-xl border-2 border-dashed bg-slate-50 hover:border-blue-500 cursor-pointer transition ${
+                    fileError ? 'border-rose-400' : 'border-slate-200'
+                  }`}
+                >
                   <div className="w-10 h-10 rounded-lg bg-white border border-slate-200 flex items-center justify-center shrink-0 text-blue-600">
                     <Upload className="w-4 h-4" />
                   </div>
@@ -477,16 +556,22 @@ export const TemplatesManager: React.FC<TemplatesManagerProps> = ({ onBackToDash
                         : getFileNameFromKey(editingTpl?.template_storage_key) || 'Choose HTML / DOCX template file'}
                     </div>
                     <div className="text-[11px] text-slate-500 mt-0.5">
-                      HTML templates support {'{{subject}}'}, {'{{{body}}}'}, {'{{signature_image}}'}, {'{{stamp_image}}'}
+                      Max 10 MB · HTML templates support {'{{subject}}'}, {'{{{body}}}'}, {'{{signature_image}}'}, {'{{stamp_image}}'}
                     </div>
                   </div>
                   <input
                     type="file"
                     accept=".html,.htm,.doc,.docx,.pdf"
                     className="sr-only"
-                    onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+                    onChange={(e) => {
+                      handleTemplateFileChange(e.target.files?.[0] ?? null);
+                      e.target.value = '';
+                    }}
                   />
                 </label>
+                {fileError && (
+                  <p className="mt-1 text-[11px] font-medium text-rose-600">{fileError}</p>
+                )}
               </div>
 
               <label className="flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer">
@@ -500,6 +585,12 @@ export const TemplatesManager: React.FC<TemplatesManagerProps> = ({ onBackToDash
                 <span>Active (available in Compose Letter modal)</span>
               </label>
 
+              {!isFormComplete && !busy && (
+                <p className="text-[11px] text-slate-500">
+                  Enter a template title (at least 2 characters){requiresFile ? ' and upload a template file' : ''} to save.
+                </p>
+              )}
+
               <div className="flex items-center justify-end gap-3 pt-3 border-t border-slate-100">
                 <button
                   type="button"
@@ -510,8 +601,8 @@ export const TemplatesManager: React.FC<TemplatesManagerProps> = ({ onBackToDash
                 </button>
                 <button
                   type="submit"
-                  disabled={busy}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 rounded-xl transition shadow-sm disabled:opacity-60 cursor-pointer"
+                  disabled={busy || !isFormComplete}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 rounded-xl transition shadow-sm disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
                 >
                   {busy && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                   <span>

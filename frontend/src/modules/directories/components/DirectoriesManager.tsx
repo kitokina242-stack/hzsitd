@@ -18,6 +18,7 @@ import {
 } from '../constants/directories';
 import { getApiError } from '@/modules/lettermodule/services/letters.api';
 import { useToast } from '@/components/ToastProvider';
+import { validateDirectoryCode, validateTextRange } from '@/utils/validation';
 
 interface DirectoriesManagerProps {
   onBackToDashboard: () => void;
@@ -62,6 +63,21 @@ export const DirectoriesManager: React.FC<DirectoriesManagerProps> = ({
     [remoteData?.data, dirsUpdateTick]
   );
 
+  const resetDirectoryModal = () => {
+    setFormError(null);
+    setFormSuccess(null);
+    setName('');
+    setCode('');
+    setShortName('');
+    setAmharicName('');
+    setDescription('');
+  };
+
+  const isCreateDirValid =
+    name.trim().length >= 2 &&
+    name.trim().length <= 255 &&
+    validateDirectoryCode(code) === null;
+
   const handleCreateDirectory = async (e: React.FormEvent) => {
     e.preventDefault();
     setFormError(null);
@@ -70,8 +86,28 @@ export const DirectoriesManager: React.FC<DirectoriesManagerProps> = ({
     const trimmedName = name.trim();
     const trimmedCode = code.trim().toUpperCase();
 
-    if (!trimmedName || !trimmedCode) {
-      setFormError('Both Department Name and Code are required.');
+    const nameErr = validateTextRange(trimmedName, {
+      label: 'Full Directorate Name',
+      required: true,
+      min: 2,
+      max: 255,
+    });
+    const codeErr = validateDirectoryCode(trimmedCode);
+    const shortErr = validateTextRange(shortName, {
+      label: 'Short Display Name',
+      required: false,
+      min: 2,
+      max: 100,
+    });
+    const descErr = validateTextRange(description, {
+      label: 'Scope & Description',
+      required: false,
+      min: 0,
+      max: 1000,
+    });
+
+    if (nameErr || codeErr || shortErr || descErr) {
+      setFormError(nameErr || codeErr || shortErr || descErr);
       return;
     }
 
@@ -173,8 +209,7 @@ export const DirectoriesManager: React.FC<DirectoriesManagerProps> = ({
             <button
               type="button"
               onClick={() => {
-                setFormError(null);
-                setFormSuccess(null);
+                resetDirectoryModal();
                 setIsModalOpen(true);
               }}
               className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold text-white bg-purple-600 hover:bg-purple-700 transition shadow-sm cursor-pointer"
@@ -325,7 +360,7 @@ export const DirectoriesManager: React.FC<DirectoriesManagerProps> = ({
               </button>
             </div>
 
-            <form onSubmit={handleCreateDirectory} className="p-6 space-y-4">
+            <form onSubmit={handleCreateDirectory} noValidate className="p-6 space-y-4">
               {formSuccess && (
                 <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs flex gap-2 items-center">
                   <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
@@ -345,8 +380,12 @@ export const DirectoriesManager: React.FC<DirectoriesManagerProps> = ({
                 </label>
                 <input
                   type="text"
+                  maxLength={255}
                   value={name}
-                  onChange={(e) => setName(e.target.value)}
+                  onChange={(e) => {
+                    setName(e.target.value);
+                    if (formError) setFormError(null);
+                  }}
                   placeholder="e.g. Artificial Intelligence & Data Center Directorate"
                   className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs focus:ring-2 focus:ring-emerald-500 focus:outline-none"
                   required
@@ -360,12 +399,17 @@ export const DirectoriesManager: React.FC<DirectoriesManagerProps> = ({
                   </label>
                   <input
                     type="text"
+                    maxLength={30}
                     value={code}
-                    onChange={(e) => setCode(e.target.value.toUpperCase())}
+                    onChange={(e) => {
+                      setCode(e.target.value.toUpperCase());
+                      if (formError) setFormError(null);
+                    }}
                     placeholder="e.g. AIDCD"
                     className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono font-bold focus:ring-2 focus:ring-emerald-500 focus:outline-none"
                     required
                   />
+                  <span className="mt-0.5 block text-[10px] text-slate-400">2–30 chars (A–Z, 0–9, - or _)</span>
                 </div>
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
@@ -373,6 +417,7 @@ export const DirectoriesManager: React.FC<DirectoriesManagerProps> = ({
                   </label>
                   <input
                     type="text"
+                    maxLength={100}
                     value={shortName}
                     onChange={(e) => setShortName(e.target.value)}
                     placeholder="e.g. AI & Data Directorate"
@@ -387,6 +432,7 @@ export const DirectoriesManager: React.FC<DirectoriesManagerProps> = ({
                 </label>
                 <input
                   type="text"
+                  maxLength={255}
                   value={amharicName}
                   onChange={(e) => setAmharicName(e.target.value)}
                   placeholder="e.g. አርቴፊሻል ኢንተለጀንስ እና ዳታ ሴንተር ዳይሬክቶሬት"
@@ -400,6 +446,7 @@ export const DirectoriesManager: React.FC<DirectoriesManagerProps> = ({
                 </label>
                 <textarea
                   value={description}
+                  maxLength={1000}
                   onChange={(e) => setDescription(e.target.value)}
                   rows={2}
                   placeholder="Brief mandate and responsibilities..."
@@ -417,8 +464,8 @@ export const DirectoriesManager: React.FC<DirectoriesManagerProps> = ({
                 </button>
                 <button
                   type="submit"
-                  disabled={isCreating}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 shadow-sm disabled:opacity-60 cursor-pointer"
+                  disabled={isCreating || !isCreateDirValid}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 shadow-sm disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
                 >
                   {isCreating && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                   <span>{isCreating ? 'Saving…' : 'Register Directorate'}</span>

@@ -48,6 +48,7 @@ import { mergeDirectories } from '@/modules/directories/constants/directories';
 import { getApiError } from '@/modules/lettermodule/services/letters.api';
 import { useAppSelector } from '@/store';
 import { hasPermission, hasAnyPermission } from '@/modules/authmodule/utils/permissions';
+import { validatePermissionCode, validateTextRange } from '@/utils/validation';
 
 interface RolesPermissionsManagerProps {
   onBackToDashboard: () => void;
@@ -134,6 +135,7 @@ export const RolesPermissionsManager: React.FC<RolesPermissionsManagerProps> = (
   const [editingRole, setEditingRole] = useState<Role | null>(null);
   const [roleNameInput, setRoleNameInput] = useState('');
   const [roleDescInput, setRoleDescInput] = useState('');
+  const [roleModalError, setRoleModalError] = useState('');
 
   // Permission Modal state
   const [permModalOpen, setPermModalOpen] = useState(false);
@@ -141,6 +143,7 @@ export const RolesPermissionsManager: React.FC<RolesPermissionsManagerProps> = (
   const [permCodeInput, setPermCodeInput] = useState('');
   const [permNameInput, setPermNameInput] = useState('');
   const [permDescInput, setPermDescInput] = useState('');
+  const [permModalError, setPermModalError] = useState('');
 
   // User Assignment state
   const [userSearch, setUserSearch] = useState('');
@@ -252,6 +255,7 @@ export const RolesPermissionsManager: React.FC<RolesPermissionsManagerProps> = (
     setEditingRole(null);
     setRoleNameInput('');
     setRoleDescInput('');
+    setRoleModalError('');
     setRoleModalOpen(true);
   };
 
@@ -260,12 +264,29 @@ export const RolesPermissionsManager: React.FC<RolesPermissionsManagerProps> = (
     setEditingRole(role);
     setRoleNameInput(role.role_name);
     setRoleDescInput(role.description || '');
+    setRoleModalError('');
     setRoleModalOpen(true);
   };
 
   const handleSaveRole = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!roleNameInput.trim()) return;
+    setRoleModalError('');
+    const nameErr = validateTextRange(roleNameInput, {
+      label: 'Role Name',
+      required: true,
+      min: 2,
+      max: 100,
+    });
+    const descErr = validateTextRange(roleDescInput, {
+      label: 'Description',
+      required: false,
+      min: 0,
+      max: 1000,
+    });
+    if (nameErr || descErr) {
+      setRoleModalError(nameErr || descErr || 'Enter a valid role name.');
+      return;
+    }
     setActionFeedback(null);
     try {
       if (editingRole) {
@@ -285,7 +306,7 @@ export const RolesPermissionsManager: React.FC<RolesPermissionsManagerProps> = (
       }
       setRoleModalOpen(false);
     } catch (err) {
-      setActionFeedback({ type: 'error', text: getApiError(err).message });
+      setRoleModalError(getApiError(err).message);
     }
   };
 
@@ -307,6 +328,7 @@ export const RolesPermissionsManager: React.FC<RolesPermissionsManagerProps> = (
     setPermCodeInput('');
     setPermNameInput('');
     setPermDescInput('');
+    setPermModalError('');
     setPermModalOpen(true);
   };
 
@@ -316,12 +338,30 @@ export const RolesPermissionsManager: React.FC<RolesPermissionsManagerProps> = (
     setPermCodeInput(perm.permission_code);
     setPermNameInput(perm.permission_name);
     setPermDescInput(perm.description || '');
+    setPermModalError('');
     setPermModalOpen(true);
   };
 
   const handleSavePerm = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!permNameInput.trim() || (!editingPerm && !permCodeInput.trim())) return;
+    setPermModalError('');
+    const codeErr = editingPerm ? null : validatePermissionCode(permCodeInput);
+    const nameErr = validateTextRange(permNameInput, {
+      label: 'Display Name',
+      required: true,
+      min: 2,
+      max: 150,
+    });
+    const descErr = validateTextRange(permDescInput, {
+      label: 'Description',
+      required: false,
+      min: 0,
+      max: 1000,
+    });
+    if (codeErr || nameErr || descErr) {
+      setPermModalError(codeErr || nameErr || descErr || 'Fix highlighted fields.');
+      return;
+    }
     setActionFeedback(null);
     try {
       if (editingPerm) {
@@ -347,7 +387,7 @@ export const RolesPermissionsManager: React.FC<RolesPermissionsManagerProps> = (
       }
       setPermModalOpen(false);
     } catch (err) {
-      setActionFeedback({ type: 'error', text: getApiError(err).message });
+      setPermModalError(getApiError(err).message);
     }
   };
 
@@ -1286,13 +1326,23 @@ export const RolesPermissionsManager: React.FC<RolesPermissionsManagerProps> = (
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <form onSubmit={handleSaveRole} className="p-5 space-y-4">
+            <form onSubmit={handleSaveRole} noValidate className="p-5 space-y-4">
+              {roleModalError && (
+                <div className="flex items-start gap-2 rounded-xl bg-rose-50 border border-rose-200 p-3 text-xs text-rose-700 font-medium">
+                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                  <span>{roleModalError}</span>
+                </div>
+              )}
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">Role Name *</label>
                 <input
                   type="text"
+                  maxLength={100}
                   value={roleNameInput}
-                  onChange={(e) => setRoleNameInput(e.target.value)}
+                  onChange={(e) => {
+                    setRoleNameInput(e.target.value);
+                    if (roleModalError) setRoleModalError('');
+                  }}
                   placeholder="e.g. Records Officer"
                   required
                   className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs focus:ring-2 focus:ring-amber-500 focus:outline-none"
@@ -1302,6 +1352,7 @@ export const RolesPermissionsManager: React.FC<RolesPermissionsManagerProps> = (
                 <label className="block text-xs font-semibold text-slate-700 mb-1">Description</label>
                 <textarea
                   rows={3}
+                  maxLength={1000}
                   value={roleDescInput}
                   onChange={(e) => setRoleDescInput(e.target.value)}
                   placeholder="Describe the responsibilities and scope of this role..."
@@ -1312,16 +1363,17 @@ export const RolesPermissionsManager: React.FC<RolesPermissionsManagerProps> = (
                 <button
                   type="button"
                   onClick={() => setRoleModalOpen(false)}
-                  className="px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:bg-slate-100"
+                  className="px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:bg-slate-100 cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  disabled={isCreatingRole || isUpdatingRole}
-                  className="px-4 py-1.5 rounded-lg text-xs font-bold text-white bg-amber-600 hover:bg-amber-700 disabled:opacity-50"
+                  disabled={isCreatingRole || isUpdatingRole || roleNameInput.trim().length < 2}
+                  className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg text-xs font-bold text-white bg-amber-600 hover:bg-amber-700 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
                 >
-                  {isCreatingRole || isUpdatingRole ? 'Saving…' : 'Save Role'}
+                  {(isCreatingRole || isUpdatingRole) && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                  <span>{isCreatingRole || isUpdatingRole ? 'Saving…' : 'Save Role'}</span>
                 </button>
               </div>
             </form>
@@ -1345,15 +1397,25 @@ export const RolesPermissionsManager: React.FC<RolesPermissionsManagerProps> = (
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <form onSubmit={handleSavePerm} className="p-5 space-y-4">
+            <form onSubmit={handleSavePerm} noValidate className="p-5 space-y-4">
+              {permModalError && (
+                <div className="flex items-start gap-2 rounded-xl bg-rose-50 border border-rose-200 p-3 text-xs text-rose-700 font-medium">
+                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                  <span>{permModalError}</span>
+                </div>
+              )}
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
                   Permission Code *
                 </label>
                 <input
                   type="text"
+                  maxLength={100}
                   value={permCodeInput}
-                  onChange={(e) => setPermCodeInput(e.target.value)}
+                  onChange={(e) => {
+                    setPermCodeInput(e.target.value);
+                    if (permModalError) setPermModalError('');
+                  }}
                   disabled={Boolean(editingPerm)}
                   placeholder="e.g. signature.create"
                   required
@@ -1371,8 +1433,12 @@ export const RolesPermissionsManager: React.FC<RolesPermissionsManagerProps> = (
                 </label>
                 <input
                   type="text"
+                  maxLength={150}
                   value={permNameInput}
-                  onChange={(e) => setPermNameInput(e.target.value)}
+                  onChange={(e) => {
+                    setPermNameInput(e.target.value);
+                    if (permModalError) setPermModalError('');
+                  }}
                   placeholder="e.g. Create Official Signatures"
                   required
                   className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs focus:ring-2 focus:ring-amber-500 focus:outline-none"
@@ -1382,6 +1448,7 @@ export const RolesPermissionsManager: React.FC<RolesPermissionsManagerProps> = (
                 <label className="block text-xs font-semibold text-slate-700 mb-1">Description</label>
                 <textarea
                   rows={2}
+                  maxLength={1000}
                   value={permDescInput}
                   onChange={(e) => setPermDescInput(e.target.value)}
                   placeholder="Explain what this permission allows..."
@@ -1392,16 +1459,22 @@ export const RolesPermissionsManager: React.FC<RolesPermissionsManagerProps> = (
                 <button
                   type="button"
                   onClick={() => setPermModalOpen(false)}
-                  className="px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:bg-slate-100"
+                  className="px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:bg-slate-100 cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  disabled={isCreatingPerm || isUpdatingPerm}
-                  className="px-4 py-1.5 rounded-lg text-xs font-bold text-white bg-slate-900 hover:bg-slate-800 disabled:opacity-50"
+                  disabled={
+                    isCreatingPerm ||
+                    isUpdatingPerm ||
+                    permNameInput.trim().length < 2 ||
+                    (!editingPerm && validatePermissionCode(permCodeInput) !== null)
+                  }
+                  className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg text-xs font-bold text-white bg-slate-900 hover:bg-slate-800 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
                 >
-                  {isCreatingPerm || isUpdatingPerm ? 'Saving…' : 'Save Permission'}
+                  {(isCreatingPerm || isUpdatingPerm) && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                  <span>{isCreatingPerm || isUpdatingPerm ? 'Saving…' : 'Save Permission'}</span>
                 </button>
               </div>
             </form>

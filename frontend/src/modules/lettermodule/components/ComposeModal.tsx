@@ -38,6 +38,12 @@ import RecipientSelect from './RecipientSelect';
 import { ImageToTextModal } from './ImageToTextModal';
 import { formatEthiopianDate } from '../utils/ethiopianDate';
 import { textToHtml, todayIso, type TemplateData } from '../utils/letterTemplate';
+import {
+  MIN_HISTORICAL_LETTER_DATE_ISO,
+  maxFutureDateIso,
+  validateLetterDate,
+  validateTextRange,
+} from '@/utils/validation';
 
 interface ComposeModalProps {
   isOpen: boolean;
@@ -110,6 +116,7 @@ export const ComposeModal: React.FC<ComposeModalProps> = ({
   const [pages, setPages] = useState<File[]>([]);
   const [attachments, setAttachments] = useState<File[]>([]);
   const [errors, setErrors] = useState<FieldErrors>({});
+  const [isDatePartial, setIsDatePartial] = useState(false);
   const [formError, setFormError] = useState('');
   const [sent, setSent] = useState<ApiLetter | null>(null);
   const [scannerOpen, setScannerOpen] = useState(false);
@@ -129,6 +136,7 @@ export const ComposeModal: React.FC<ComposeModalProps> = ({
       setPages([]);
       setAttachments([]);
       setErrors({});
+      setIsDatePartial(false);
       setFormError('');
       setSent(null);
       setPreviewOpen(false);
@@ -190,8 +198,38 @@ export const ComposeModal: React.FC<ComposeModalProps> = ({
   const validate = (): FieldErrors => {
     const e: FieldErrors = {};
     const v = values;
-    if (!v.subject.trim()) e.subject = 'Enter a subject';
-    else if (v.subject.length > 255) e.subject = 'Use 255 characters or fewer';
+
+    const subjectErr = validateTextRange(v.subject, {
+      label: 'Subject',
+      required: true,
+      min: 3,
+      max: 255,
+    });
+    if (subjectErr) e.subject = subjectErr;
+
+    const dateErr = validateLetterDate(v.letter_date, {
+      minIso: isGenerated ? todayIso() : MIN_HISTORICAL_LETTER_DATE_ISO,
+      maxIso: maxFutureDateIso(1),
+      isPartial: isDatePartial,
+    });
+    if (dateErr) e.letter_date = dateErr;
+
+    const descErr = validateTextRange(v.description, {
+      label: 'Description',
+      required: false,
+      min: 0,
+      max: 1000,
+    });
+    if (descErr) e.description = descErr;
+
+    const addrErr = validateTextRange(v.address, {
+      label: 'Address',
+      required: false,
+      min: 0,
+      max: 255,
+    });
+    if (addrErr) e.address = addrErr;
+
     if (!v.recipient) {
       e.recipient = 'Choose who receives the letter';
     } else if (
@@ -203,10 +241,30 @@ export const ComposeModal: React.FC<ComposeModalProps> = ({
     ) {
       e.recipient = 'Selected recipient is not allowed under your role routing policy.';
     }
-    if (isGenerated && v.signature_id === '') e.signature_id = 'Choose your signature';
-    if (isGenerated && v.stamp_id === '') e.stamp_id = 'Choose an official stamp';
-    if (isGenerated && !v.letter_content.trim()) e.letter_content = 'Write the letter text';
-    if (!isGenerated && pages.length === 0) e.files = 'Add at least one file';
+
+    if (isGenerated) {
+      if (
+        v.signature_id === '' ||
+        !lookups.signatures.some((s) => Number(s.signature_id) === Number(v.signature_id))
+      ) {
+        e.signature_id = 'Choose a valid active signature';
+      }
+      if (
+        v.stamp_id === '' ||
+        !lookups.stamps.some((s) => Number(s.stamp_id) === Number(v.stamp_id))
+      ) {
+        e.stamp_id = 'Choose a valid active official stamp';
+      }
+      const bodyErr = validateTextRange(v.letter_content, {
+        label: 'Letter text',
+        required: true,
+        min: 3,
+        max: 50000,
+      });
+      if (bodyErr) e.letter_content = bodyErr;
+    } else if (pages.length === 0) {
+      e.files = 'Add at least one file';
+    }
     return e;
   };
 
@@ -269,6 +327,7 @@ export const ComposeModal: React.FC<ComposeModalProps> = ({
     setPages([]);
     setAttachments([]);
     setErrors({});
+    setIsDatePartial(false);
     setFormError('');
     setSent(null);
   };
@@ -470,6 +529,10 @@ export const ComposeModal: React.FC<ComposeModalProps> = ({
                   label="Date on the Letter"
                   value={values.letter_date}
                   onChange={(iso) => set('letter_date', iso)}
+                  minIso={isGenerated ? todayIso() : MIN_HISTORICAL_LETTER_DATE_ISO}
+                  maxIso={maxFutureDateIso(1)}
+                  rangeHint={isGenerated ? 'Today or future date only' : '2020 onward'}
+                  onPartialChange={setIsDatePartial}
                   error={errors.letter_date}
                 />
 
@@ -479,12 +542,18 @@ export const ComposeModal: React.FC<ComposeModalProps> = ({
                     <span className="text-[10px] font-normal text-slate-400 ml-1">(Optional summary)</span>
                   </label>
                   <textarea
-                    className={inputCls}
+                    className={`${inputCls} ${errors.description ? 'border-rose-400' : ''}`}
                     rows={2}
+                    maxLength={1000}
                     value={values.description}
                     placeholder="Short administrative summary for tracking and search..."
                     onChange={(e) => set('description', e.target.value)}
                   />
+                  {errors.description && (
+                    <span className="mt-1 block text-xs text-rose-600 font-medium">
+                      {errors.description}
+                    </span>
+                  )}
                 </div>
               </section>
 

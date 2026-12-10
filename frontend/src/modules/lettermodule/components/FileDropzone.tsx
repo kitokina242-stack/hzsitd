@@ -46,10 +46,28 @@ export default function FileDropzone({
     const accepted: File[] = [];
     const rejected: string[] = [];
 
+    const acceptedExts = accept.flatMap((t) => {
+      if (t === 'application/pdf') return ['.pdf'];
+      if (t === 'image/png') return ['.png'];
+      if (t === 'image/jpeg') return ['.jpg', '.jpeg'];
+      if (t === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document') {
+        return ['.docx'];
+      }
+      return [];
+    });
+
     for (const f of Array.from(incoming)) {
-      if (f.type && !accept.includes(f.type)) rejected.push(`${f.name}: unsupported type`);
-      else if (f.size > maxMb * 1024 * 1024) rejected.push(`${f.name}: exceeds ${maxMb} MB`);
-      else accepted.push(f);
+      const lowerName = f.name.toLowerCase();
+      const mimeMatches = f.type ? accept.includes(f.type) : false;
+      const extMatches =
+        acceptedExts.length === 0 || acceptedExts.some((ext) => lowerName.endsWith(ext));
+
+      if (f.size <= 0) rejected.push(`${f.name}: empty file (0 bytes)`);
+      else if ((f.type && !mimeMatches) || (!f.type && !extMatches)) {
+        rejected.push(`${f.name}: unsupported type`);
+      } else if (f.size > maxMb * 1024 * 1024) {
+        rejected.push(`${f.name}: exceeds ${maxMb} MB`);
+      } else accepted.push(f);
     }
 
     const merged = [...files, ...accepted];

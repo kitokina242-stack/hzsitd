@@ -7,7 +7,8 @@ import { Directory, User } from '@/types/auth';
 import { useExecuteLetterActionMutation } from '../services/letterApi';
 import { getApiError } from '../services/letters.api';
 import { useToast } from '@/components/ToastProvider';
-import { X, Send, Share2, UserCheck, Shield, Loader2 } from 'lucide-react';
+import { validateTextRange } from '@/utils/validation';
+import { AlertCircle, X, Send, Share2, UserCheck, Loader2 } from 'lucide-react';
 
 interface AssignMinuteModalProps {
   letter: Letter | null;
@@ -18,9 +19,8 @@ interface AssignMinuteModalProps {
   onClose: () => void;
 }
 
-export const AssignMinuteModal: React.FC<AssignMinuteModalProps> = ({
+const AssignMinuteModalContent: React.FC<Omit<AssignMinuteModalProps, 'isOpen'> & { letter: Letter }> = ({
   letter,
-  isOpen,
   mode,
   directories,
   officers,
@@ -29,37 +29,61 @@ export const AssignMinuteModal: React.FC<AssignMinuteModalProps> = ({
   const [selectedDirectoryId, setSelectedDirectoryId] = useState<number | ''>('');
   const [selectedOfficerId, setSelectedOfficerId] = useState<number | ''>('');
   const [minuteText, setMinuteText] = useState('');
+  const [formError, setFormError] = useState('');
   const [executeAction, { isLoading }] = useExecuteLetterActionMutation();
   const toast = useToast();
 
-  if (!isOpen || !letter) return null;
+  const isTargetSelected =
+    mode === 'assign_directory' ? Boolean(selectedDirectoryId) : Boolean(selectedOfficerId);
+  const canSubmit = isTargetSelected && minuteText.trim().length >= 3;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setFormError('');
+
+    if (mode === 'assign_directory' && !selectedDirectoryId) {
+      setFormError('Please select a target directorate.');
+      return;
+    }
+    if (mode === 'delegate_officer' && !selectedOfficerId) {
+      setFormError('Please select a responsible officer.');
+      return;
+    }
+    const noteErr = validateTextRange(minuteText, {
+      label: 'Official minute / instruction note',
+      required: true,
+      min: 3,
+      max: 2000,
+    });
+    if (noteErr) {
+      setFormError(noteErr);
+      return;
+    }
+
     try {
       if (mode === 'assign_directory') {
-        if (!selectedDirectoryId) return;
         await executeAction({
           id: letter.id,
           action: 'assign_to_directory',
           recipient_directory_id: Number(selectedDirectoryId),
-          notes: minuteText.trim() || 'Assigned to directory for action.',
+          notes: minuteText.trim(),
         }).unwrap();
         toast.success('Letter assigned to department.');
       } else {
-        if (!selectedOfficerId) return;
         await executeAction({
           id: letter.id,
           action: 'delegate_to_officer',
           assigned_officer_id: Number(selectedOfficerId),
-          notes: minuteText.trim() || 'Assigned to officer for action.',
+          notes: minuteText.trim(),
         }).unwrap();
         toast.success('Letter assigned to officer.');
       }
       onClose();
       setMinuteText('');
     } catch (err) {
-      toast.error(getApiError(err).message || 'Could not assign letter.');
+      const msg = getApiError(err).message || 'Could not assign letter.';
+      setFormError(msg);
+      toast.error(msg);
     }
   };
 
@@ -95,7 +119,13 @@ export const AssignMinuteModal: React.FC<AssignMinuteModalProps> = ({
         </div>
 
         {/* Form Body */}
-        <form onSubmit={handleSubmit} className="p-6 space-y-4">
+        <form onSubmit={handleSubmit} noValidate className="p-6 space-y-4">
+          {formError && (
+            <div className="flex items-start gap-2 rounded-xl bg-rose-50 border border-rose-200 p-3 text-xs text-rose-700 font-medium">
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+              <span>{formError}</span>
+            </div>
+          )}
           {/* Document Subject Summary */}
           <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 text-xs space-y-1">
             <span className="text-[10px] uppercase font-bold text-slate-400 block">
@@ -186,8 +216,8 @@ export const AssignMinuteModal: React.FC<AssignMinuteModalProps> = ({
             </button>
             <button
               type="submit"
-              disabled={isLoading}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs transition shadow-xs disabled:opacity-50 cursor-pointer"
+              disabled={isLoading || !canSubmit}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs transition shadow-xs disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
             >
               {isLoading ? (
                 <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -200,5 +230,26 @@ export const AssignMinuteModal: React.FC<AssignMinuteModalProps> = ({
         </form>
       </div>
     </div>
+  );
+};
+
+export const AssignMinuteModal: React.FC<AssignMinuteModalProps> = ({
+  letter,
+  isOpen,
+  mode,
+  directories,
+  officers,
+  onClose,
+}) => {
+  if (!isOpen || !letter) return null;
+  return (
+    <AssignMinuteModalContent
+      key={`${letter.id}-${mode}`}
+      letter={letter}
+      mode={mode}
+      directories={directories}
+      officers={officers}
+      onClose={onClose}
+    />
   );
 };

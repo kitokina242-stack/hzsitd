@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
-import { Globe, Megaphone, HelpCircle, Inbox, Plus, ArrowLeft, Check, CheckCircle2, AlertCircle, Trash2, X, Archive, Send } from 'lucide-react';
+import { Globe, Megaphone, HelpCircle, Inbox, Plus, ArrowLeft, Check, CheckCircle2, AlertCircle, Trash2, X, Archive, Send, Loader2 } from 'lucide-react';
 import {
   Announcement,
   FaqItem,
@@ -16,6 +16,9 @@ import {
   useGetContactInquiriesQuery,
   useResolveContactInquiryMutation,
 } from '../services/websiteCmsApi';
+import { getApiError } from '@/modules/lettermodule/services/letters.api';
+import { useToast } from '@/components/ToastProvider';
+import { validateTextRange } from '@/utils/validation';
 
 interface WebsiteCmsManagerProps {
   onBackToDashboard: () => void;
@@ -83,6 +86,7 @@ const DEFAULT_INQUIRIES: ContactInquiry[] = [
 
 export const WebsiteCmsManager: React.FC<WebsiteCmsManagerProps> = ({ onBackToDashboard }) => {
   const [activeTab, setActiveTab] = useState<'announcements' | 'faqs' | 'inquiries'>('announcements');
+  const toast = useToast();
 
   // Announcements
   const {
@@ -91,12 +95,13 @@ export const WebsiteCmsManager: React.FC<WebsiteCmsManagerProps> = ({ onBackToDa
     isError: isAnnounceError,
     refetch: refetchAnnounce,
   } = useGetAnnouncementsQuery();
-  const [createAnnounceApi] = useCreateAnnouncementMutation();
+  const [createAnnounceApi, { isLoading: isCreatingAnnouncement }] = useCreateAnnouncementMutation();
   const [publishAnnounceApi] = usePublishAnnouncementMutation();
   const [archiveAnnounceApi] = useArchiveAnnouncementMutation();
   const [isAnnounceModalOpen, setIsAnnounceModalOpen] = useState(false);
   const [announceTitle, setAnnounceTitle] = useState('');
   const [announceContent, setAnnounceContent] = useState('');
+  const [announceError, setAnnounceError] = useState('');
 
   // FAQs
   const {
@@ -105,12 +110,13 @@ export const WebsiteCmsManager: React.FC<WebsiteCmsManagerProps> = ({ onBackToDa
     isError: isFaqsError,
     refetch: refetchFaqs,
   } = useGetFaqsQuery();
-  const [createFaqApi] = useCreateFaqMutation();
+  const [createFaqApi, { isLoading: isCreatingFaq }] = useCreateFaqMutation();
   const [deleteFaqApi] = useDeleteFaqMutation();
   const [isFaqModalOpen, setIsFaqModalOpen] = useState(false);
   const [faqQuestion, setFaqQuestion] = useState('');
   const [faqAnswer, setFaqAnswer] = useState('');
   const [faqCategory, setFaqCategory] = useState('General');
+  const [faqError, setFaqError] = useState('');
 
   // Inquiries
   const {
@@ -128,18 +134,41 @@ export const WebsiteCmsManager: React.FC<WebsiteCmsManagerProps> = ({ onBackToDa
 
   const handleCreateAnnouncement = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!announceTitle.trim() || !announceContent.trim()) return;
+    setAnnounceError('');
     setCmsFeedback(null);
 
-    try {
-      await createAnnounceApi({ title: announceTitle, content: announceContent }).unwrap();
-      refetchAnnounce();
-    } catch {
-      setCmsFeedback('Could not create announcement on backend.');
+    const titleErr = validateTextRange(announceTitle, {
+      label: 'Notice Headline',
+      required: true,
+      min: 3,
+      max: 255,
+    });
+    const bodyErr = validateTextRange(announceContent, {
+      label: 'Official Text',
+      required: true,
+      min: 5,
+      max: 5000,
+    });
+    if (titleErr || bodyErr) {
+      setAnnounceError(titleErr || bodyErr || 'Complete the notice headline and text.');
+      return;
     }
-    setAnnounceTitle('');
-    setAnnounceContent('');
-    setIsAnnounceModalOpen(false);
+
+    try {
+      await createAnnounceApi({
+        title: announceTitle.trim(),
+        content: announceContent.trim(),
+      }).unwrap();
+      refetchAnnounce();
+      toast.success('Announcement created.');
+      setAnnounceTitle('');
+      setAnnounceContent('');
+      setIsAnnounceModalOpen(false);
+    } catch (err) {
+      const msg = getApiError(err).message || 'Could not create announcement on backend.';
+      setAnnounceError(msg);
+      toast.error(msg);
+    }
   };
 
   const handlePublish = async (id: number) => {
@@ -164,18 +193,48 @@ export const WebsiteCmsManager: React.FC<WebsiteCmsManagerProps> = ({ onBackToDa
 
   const handleCreateFaq = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!faqQuestion.trim() || !faqAnswer.trim()) return;
+    setFaqError('');
     setCmsFeedback(null);
 
-    try {
-      await createFaqApi({ question: faqQuestion, answer: faqAnswer, category: faqCategory }).unwrap();
-      refetchFaqs();
-    } catch {
-      setCmsFeedback('Could not create FAQ on backend.');
+    const catErr = validateTextRange(faqCategory, {
+      label: 'Category',
+      required: false,
+      min: 2,
+      max: 100,
+    });
+    const qErr = validateTextRange(faqQuestion, {
+      label: 'Question',
+      required: true,
+      min: 5,
+      max: 500,
+    });
+    const aErr = validateTextRange(faqAnswer, {
+      label: 'Answer',
+      required: true,
+      min: 5,
+      max: 5000,
+    });
+    if (catErr || qErr || aErr) {
+      setFaqError(catErr || qErr || aErr || 'Complete the question and answer.');
+      return;
     }
-    setFaqQuestion('');
-    setFaqAnswer('');
-    setIsFaqModalOpen(false);
+
+    try {
+      await createFaqApi({
+        question: faqQuestion.trim(),
+        answer: faqAnswer.trim(),
+        category: faqCategory.trim() || 'General',
+      }).unwrap();
+      refetchFaqs();
+      toast.success('FAQ created.');
+      setFaqQuestion('');
+      setFaqAnswer('');
+      setIsFaqModalOpen(false);
+    } catch (err) {
+      const msg = getApiError(err).message || 'Could not create FAQ on backend.';
+      setFaqError(msg);
+      toast.error(msg);
+    }
   };
 
   const handleDeleteFaq = async (id: number) => {
@@ -224,7 +283,10 @@ export const WebsiteCmsManager: React.FC<WebsiteCmsManagerProps> = ({ onBackToDa
           {activeTab === 'announcements' && (
             <button
               type="button"
-              onClick={() => setIsAnnounceModalOpen(true)}
+              onClick={() => {
+                setAnnounceError('');
+                setIsAnnounceModalOpen(true);
+              }}
               className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 transition shadow-sm cursor-pointer"
             >
               <Plus className="w-4 h-4" />
@@ -235,7 +297,10 @@ export const WebsiteCmsManager: React.FC<WebsiteCmsManagerProps> = ({ onBackToDa
           {activeTab === 'faqs' && (
             <button
               type="button"
-              onClick={() => setIsFaqModalOpen(true)}
+              onClick={() => {
+                setFaqError('');
+                setIsFaqModalOpen(true);
+              }}
               className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 transition shadow-sm cursor-pointer"
             >
               <Plus className="w-4 h-4" />
@@ -514,13 +579,23 @@ export const WebsiteCmsManager: React.FC<WebsiteCmsManagerProps> = ({ onBackToDa
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <form onSubmit={handleCreateAnnouncement} className="p-5 space-y-3.5">
+            <form onSubmit={handleCreateAnnouncement} noValidate className="p-5 space-y-3.5">
+              {announceError && (
+                <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs flex items-start gap-2">
+                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                  <span>{announceError}</span>
+                </div>
+              )}
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">Notice Headline *</label>
                 <input
                   type="text"
+                  maxLength={255}
                   value={announceTitle}
-                  onChange={(e) => setAnnounceTitle(e.target.value)}
+                  onChange={(e) => {
+                    setAnnounceTitle(e.target.value);
+                    if (announceError) setAnnounceError('');
+                  }}
                   placeholder="e.g. Zonal Digital Innovation Summit"
                   required
                   className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs focus:ring-2 focus:ring-emerald-500 focus:outline-none"
@@ -530,7 +605,11 @@ export const WebsiteCmsManager: React.FC<WebsiteCmsManagerProps> = ({ onBackToDa
                 <label className="block text-xs font-semibold text-slate-700 mb-1">Official Text *</label>
                 <textarea
                   value={announceContent}
-                  onChange={(e) => setAnnounceContent(e.target.value)}
+                  maxLength={5000}
+                  onChange={(e) => {
+                    setAnnounceContent(e.target.value);
+                    if (announceError) setAnnounceError('');
+                  }}
                   rows={4}
                   placeholder="Announcement body text..."
                   required
@@ -540,16 +619,23 @@ export const WebsiteCmsManager: React.FC<WebsiteCmsManagerProps> = ({ onBackToDa
               <div className="pt-2 flex justify-end gap-2">
                 <button
                   type="button"
+                  disabled={isCreatingAnnouncement}
                   onClick={() => setIsAnnounceModalOpen(false)}
-                  className="px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-600"
+                  className="px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:bg-slate-100 cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-1.5 rounded-lg text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700"
+                  disabled={
+                    isCreatingAnnouncement ||
+                    announceTitle.trim().length < 3 ||
+                    announceContent.trim().length < 5
+                  }
+                  className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
                 >
-                  Publish Notice
+                  {isCreatingAnnouncement && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                  <span>{isCreatingAnnouncement ? 'Publishing…' : 'Publish Notice'}</span>
                 </button>
               </div>
             </form>
@@ -567,11 +653,18 @@ export const WebsiteCmsManager: React.FC<WebsiteCmsManagerProps> = ({ onBackToDa
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <form onSubmit={handleCreateFaq} className="p-5 space-y-3.5">
+            <form onSubmit={handleCreateFaq} noValidate className="p-5 space-y-3.5">
+              {faqError && (
+                <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs flex items-start gap-2">
+                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                  <span>{faqError}</span>
+                </div>
+              )}
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">Category</label>
                 <input
                   type="text"
+                  maxLength={100}
                   value={faqCategory}
                   onChange={(e) => setFaqCategory(e.target.value)}
                   placeholder="e.g. General, Letters, Passwords"
@@ -582,8 +675,12 @@ export const WebsiteCmsManager: React.FC<WebsiteCmsManagerProps> = ({ onBackToDa
                 <label className="block text-xs font-semibold text-slate-700 mb-1">Question *</label>
                 <input
                   type="text"
+                  maxLength={500}
                   value={faqQuestion}
-                  onChange={(e) => setFaqQuestion(e.target.value)}
+                  onChange={(e) => {
+                    setFaqQuestion(e.target.value);
+                    if (faqError) setFaqError('');
+                  }}
                   placeholder="e.g. How can I reset my password?"
                   required
                   className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs focus:ring-2 focus:ring-emerald-500 focus:outline-none"
@@ -593,7 +690,11 @@ export const WebsiteCmsManager: React.FC<WebsiteCmsManagerProps> = ({ onBackToDa
                 <label className="block text-xs font-semibold text-slate-700 mb-1">Answer *</label>
                 <textarea
                   value={faqAnswer}
-                  onChange={(e) => setFaqAnswer(e.target.value)}
+                  maxLength={5000}
+                  onChange={(e) => {
+                    setFaqAnswer(e.target.value);
+                    if (faqError) setFaqError('');
+                  }}
                   rows={3}
                   placeholder="Detailed answer for users..."
                   required
@@ -603,16 +704,21 @@ export const WebsiteCmsManager: React.FC<WebsiteCmsManagerProps> = ({ onBackToDa
               <div className="pt-2 flex justify-end gap-2">
                 <button
                   type="button"
+                  disabled={isCreatingFaq}
                   onClick={() => setIsFaqModalOpen(false)}
-                  className="px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-600"
+                  className="px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:bg-slate-100 cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-1.5 rounded-lg text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700"
+                  disabled={
+                    isCreatingFaq || faqQuestion.trim().length < 5 || faqAnswer.trim().length < 5
+                  }
+                  className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
                 >
-                  Save FAQ
+                  {isCreatingFaq && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                  <span>{isCreatingFaq ? 'Saving…' : 'Save FAQ'}</span>
                 </button>
               </div>
             </form>

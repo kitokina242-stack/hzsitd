@@ -2,20 +2,25 @@
 
 import React, { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { X, User, Lock, Mail, Phone, Shield, Check, AlertCircle, LogOut, Loader2 } from 'lucide-react';
+import { X, User, Lock, Check, AlertCircle, LogOut, Loader2 } from 'lucide-react';
 import { useAppDispatch, useAppSelector } from '@/store';
 import { apiSlice } from '@/store/apiSlice';
 import { logout, updateUserProfile } from '@/modules/authmodule/features/authSlice';
 import { useUpdateMeMutation, useChangePasswordMutation } from '@/modules/authmodule/services/authApi';
 import { getApiError } from '@/modules/lettermodule/services/letters.api';
 import { useToast } from '@/components/ToastProvider';
+import {
+  validateOptionalPhone,
+  validatePassword,
+  validateTextRange,
+} from '@/utils/validation';
 
 interface UserProfileModalProps {
   isOpen: boolean;
   onClose: () => void;
 }
 
-export const UserProfileModal: React.FC<UserProfileModalProps> = ({ isOpen, onClose }) => {
+const UserProfileModalContent: React.FC<{ onClose: () => void }> = ({ onClose }) => {
   const router = useRouter();
   const dispatch = useAppDispatch();
   const user = useAppSelector((state) => state.auth.user);
@@ -25,7 +30,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({ isOpen, onCl
   // Profile Edit State
   const [firstName, setFirstName] = useState(user?.first_name || user?.full_name?.split(' ')[0] || '');
   const [lastName, setLastName] = useState(user?.last_name || user?.full_name?.split(' ').slice(1).join(' ') || '');
-  const [phone, setPhone] = useState(user?.phone || '+251 91 100 0000');
+  const [phone, setPhone] = useState(user?.phone || '');
   const [profileSuccess, setProfileSuccess] = useState<string | null>(null);
   const [profileError, setProfileError] = useState<string | null>(null);
 
@@ -40,25 +45,50 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({ isOpen, onCl
   const [changePassword, { isLoading: isChangingPassword }] = useChangePasswordMutation();
   const toast = useToast();
 
-  if (!isOpen) return null;
+  const isProfileFormReady = firstName.trim().length >= 2 && lastName.trim().length >= 2;
+  const isPasswordFormReady =
+    Boolean(currentPassword.trim()) && newPassword.length >= 8 && Boolean(confirmPassword);
 
   const handleProfileSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setProfileSuccess(null);
     setProfileError(null);
 
+    const firstErr = validateTextRange(firstName, {
+      label: 'First Name',
+      required: true,
+      min: 2,
+      max: 100,
+    });
+    const lastErr = validateTextRange(lastName, {
+      label: 'Last Name',
+      required: true,
+      min: 2,
+      max: 100,
+    });
+    const phoneErr = validateOptionalPhone(phone);
+
+    if (firstErr || lastErr || phoneErr) {
+      setProfileError(firstErr || lastErr || phoneErr);
+      return;
+    }
+
+    const trimmedFirst = firstName.trim();
+    const trimmedLast = lastName.trim();
+    const trimmedPhone = phone.trim();
+
     try {
       await updateMe({
-        first_name: firstName,
-        last_name: lastName,
-        phone
+        first_name: trimmedFirst,
+        last_name: trimmedLast,
+        phone: trimmedPhone || undefined,
       }).unwrap();
 
       dispatch(updateUserProfile({
-        first_name: firstName,
-        last_name: lastName,
-        full_name: `${firstName} ${lastName}`.trim(),
-        phone
+        first_name: trimmedFirst,
+        last_name: trimmedLast,
+        full_name: `${trimmedFirst} ${trimmedLast}`.trim(),
+        phone: trimmedPhone || undefined,
       }));
 
       setProfileSuccess('Profile details updated successfully.');
@@ -75,8 +105,19 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({ isOpen, onCl
     setPasswordSuccess(null);
     setPasswordError(null);
 
-    if (newPassword.length < 8) {
-      setPasswordError('New password must be at least 8 characters.');
+    if (!currentPassword || !currentPassword.trim()) {
+      setPasswordError('Enter your current password.');
+      return;
+    }
+
+    const passErr = validatePassword(newPassword, 'New password');
+    if (passErr) {
+      setPasswordError(passErr);
+      return;
+    }
+
+    if (newPassword === currentPassword) {
+      setPasswordError('New password must be different from your current password.');
       return;
     }
 
@@ -187,7 +228,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({ isOpen, onCl
           </div>
 
           {activeTab === 'profile' && (
-            <form onSubmit={handleProfileSubmit} className="space-y-4">
+            <form onSubmit={handleProfileSubmit} noValidate className="space-y-4">
               {profileSuccess && (
                 <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 text-xs flex gap-2 items-center">
                   <Check className="w-4 h-4 text-emerald-400 shrink-0" />
@@ -249,8 +290,8 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({ isOpen, onCl
               <div className="pt-2">
                 <button
                   type="submit"
-                  disabled={isUpdatingProfile}
-                  className="w-full py-2 px-4 rounded-xl text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-500 transition-all shadow-md shadow-emerald-600/20 disabled:opacity-60 inline-flex items-center justify-center gap-2 cursor-pointer"
+                  disabled={isUpdatingProfile || !isProfileFormReady}
+                  className="w-full py-2 px-4 rounded-xl text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-500 transition-all shadow-md shadow-emerald-600/20 disabled:opacity-50 disabled:cursor-not-allowed inline-flex items-center justify-center gap-2 cursor-pointer"
                 >
                   {isUpdatingProfile && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                   <span>{isUpdatingProfile ? 'Saving Changes…' : 'Save Profile Details'}</span>
@@ -260,7 +301,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({ isOpen, onCl
           )}
 
           {activeTab === 'security' && (
-            <form onSubmit={handlePasswordSubmit} className="space-y-4">
+            <form onSubmit={handlePasswordSubmit} noValidate className="space-y-4">
               {passwordSuccess && (
                 <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 text-xs flex gap-2 items-center">
                   <Check className="w-4 h-4 text-emerald-400 shrink-0" />
@@ -313,8 +354,8 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({ isOpen, onCl
               <div className="pt-2">
                 <button
                   type="submit"
-                  disabled={isChangingPassword}
-                  className="w-full py-2 px-4 rounded-xl text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-500 transition-all shadow-md shadow-emerald-600/20 disabled:opacity-60 inline-flex items-center justify-center gap-2 cursor-pointer"
+                  disabled={isChangingPassword || !isPasswordFormReady}
+                  className="w-full py-2 px-4 rounded-xl text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-500 transition-all shadow-md shadow-emerald-600/20 disabled:opacity-50 disabled:cursor-not-allowed inline-flex items-center justify-center gap-2 cursor-pointer"
                 >
                   {isChangingPassword && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                   <span>{isChangingPassword ? 'Updating Password…' : 'Update Password'}</span>
@@ -346,5 +387,11 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({ isOpen, onCl
       </div>
     </div>
   );
+};
+
+export const UserProfileModal: React.FC<UserProfileModalProps> = ({ isOpen, onClose }) => {
+  const user = useAppSelector((state) => state.auth.user);
+  if (!isOpen) return null;
+  return <UserProfileModalContent key={user?.id ?? 'anon'} onClose={onClose} />;
 };
 export default UserProfileModal;

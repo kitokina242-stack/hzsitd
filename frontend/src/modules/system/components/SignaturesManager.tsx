@@ -26,6 +26,7 @@ import { getApiError } from '@/modules/lettermodule/services/letters.api';
 import { useAppSelector } from '@/store';
 import { hasPermission } from '@/modules/authmodule/utils/permissions';
 import { useToast } from '@/components/ToastProvider';
+import { validateImageUpload, validateTextRange } from '@/utils/validation';
 
 interface SignaturesManagerProps {
   onBackToDashboard: () => void;
@@ -66,7 +67,17 @@ export const SignaturesManager: React.FC<SignaturesManagerProps> = ({
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [createdId, setCreatedId] = useState<number | null>(null);
   const [modalError, setModalError] = useState('');
+  const [referenceError, setReferenceError] = useState('');
+  const [fileError, setFileError] = useState('');
   const [actionError, setActionError] = useState('');
+
+  useEffect(() => {
+    return () => {
+      if (previewUrl && previewUrl.startsWith('blob:')) {
+        URL.revokeObjectURL(previewUrl);
+      }
+    };
+  }, [previewUrl]);
 
   const sigsList: Signature[] = remoteData?.data || [];
 
@@ -89,6 +100,8 @@ export const SignaturesManager: React.FC<SignaturesManagerProps> = ({
     setPreviewUrl(null);
     setCreatedId(null);
     setModalError('');
+    setReferenceError('');
+    setFileError('');
     setIsModalOpen(true);
   };
 
@@ -104,22 +117,52 @@ export const SignaturesManager: React.FC<SignaturesManagerProps> = ({
     setPreviewUrl(sig.signature_image_url || null);
     setCreatedId(sig.signature_id);
     setModalError('');
+    setReferenceError('');
+    setFileError('');
     setIsModalOpen(true);
   };
 
   const handleFileChange = (file: File | null) => {
+    setModalError('');
+    const err = validateImageUpload(file, {
+      required: false,
+      maxMb: 5,
+      label: 'signature image',
+    });
+    if (err) {
+      setFileError(err);
+      setImageFile(null);
+      setPreviewUrl(uploadingFor?.signature_image_url || null);
+      return;
+    }
+    setFileError('');
     setImageFile(file);
     if (file) setPreviewUrl(URL.createObjectURL(file));
     else setPreviewUrl(uploadingFor?.signature_image_url || null);
   };
+
+  const imageRequired = Boolean(uploadingFor) || sigType === 'handwritten_image';
+  const refTrimmed = reference.trim();
+  const isFormComplete = uploadingFor
+    ? Boolean(imageFile) && !fileError
+    : refTrimmed.length >= 2 &&
+      refTrimmed.length <= 500 &&
+      (!imageRequired || Boolean(imageFile)) &&
+      !fileError;
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     setModalError('');
 
     if (uploadingFor) {
-      if (!imageFile) {
-        setModalError('Please choose a signature image file.');
+      const imgErr = validateImageUpload(imageFile, {
+        required: true,
+        maxMb: 5,
+        label: 'signature image',
+      });
+      setFileError(imgErr || '');
+      if (imgErr || !imageFile) {
+        setModalError(imgErr || 'Please choose a valid signature image file.');
         return;
       }
       try {
@@ -135,8 +178,25 @@ export const SignaturesManager: React.FC<SignaturesManagerProps> = ({
       return;
     }
 
-    if (reference.length > 500) {
-      setModalError('Reference code must be 500 characters or fewer.');
+    const refErr = validateTextRange(reference, {
+      label: 'Signature Reference / Label',
+      required: true,
+      min: 2,
+      max: 500,
+    });
+    const imgErr = validateImageUpload(imageFile, {
+      required: sigType === 'handwritten_image',
+      maxMb: 5,
+      label: 'signature image',
+    });
+
+    setReferenceError(refErr || '');
+    setFileError(imgErr || '');
+
+    if (refErr || imgErr) {
+      setModalError(
+        refErr || imgErr || 'Please complete all required fields before registering a signature.'
+      );
       return;
     }
 
@@ -145,7 +205,7 @@ export const SignaturesManager: React.FC<SignaturesManagerProps> = ({
       if (id === null) {
         const res = await createSignatureApi({
           signature_type: sigType,
-          signature_reference: reference.trim() || null,
+          signature_reference: refTrimmed,
         }).unwrap();
         id = res.data.signature_id;
         setCreatedId(id);
@@ -424,7 +484,7 @@ export const SignaturesManager: React.FC<SignaturesManagerProps> = ({
               </button>
             </div>
 
-            <form onSubmit={handleSave} className="mt-4 space-y-4">
+            <form onSubmit={handleSave} noValidate className="mt-4 space-y-4">
               {modalError && (
                 <div className="flex items-start gap-2 rounded-xl bg-rose-50 border border-rose-200 p-3 text-xs text-rose-700">
                   <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
@@ -441,7 +501,14 @@ export const SignaturesManager: React.FC<SignaturesManagerProps> = ({
                     <select
                       value={sigType}
                       disabled={createdId !== null}
-                      onChange={(e) => setSigType(e.target.value as any)}
+                      onChange={(e) => {
+                        const nextType = e.target.value as 'handwritten_image' | 'digital_certificate' | 'typed';
+                        setSigType(nextType);
+                        setModalError('');
+                        if (nextType !== 'handwritten_image' && !imageFile) {
+                          setFileError('');
+                        }
+                      }}
                       className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-purple-500 focus:outline-none"
                     >
                       <option value="handwritten_image">Handwritten Signature Image</option>
@@ -452,26 +519,50 @@ export const SignaturesManager: React.FC<SignaturesManagerProps> = ({
 
                   <div>
                     <label className="block text-xs font-semibold text-slate-700 mb-1">
-                      Signature Reference / Label
+                      Signature Reference / Label *
                     </label>
                     <input
                       type="text"
+                      required
                       maxLength={500}
-                      placeholder="e.g. Dr. Bezabih Alemu Official Signature"
+                      placeholder={
+                        sigType === 'digital_certificate'
+                          ? 'e.g. PKI-CERT-2026-001'
+                          : sigType === 'typed'
+                          ? 'e.g. Hanna Kebede — Directorate Seal'
+                          : 'e.g. Hanna Kebede Handwritten Signature'
+                      }
                       value={reference}
                       disabled={createdId !== null}
-                      onChange={(e) => setReference(e.target.value)}
-                      className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-purple-500 focus:outline-none"
+                      onChange={(e) => {
+                        setReference(e.target.value);
+                        if (referenceError) setReferenceError('');
+                        if (modalError) setModalError('');
+                      }}
+                      className={`w-full px-3 py-2 text-xs bg-slate-50 border rounded-xl focus:ring-2 focus:ring-purple-500 focus:outline-none ${
+                        referenceError ? 'border-rose-400' : 'border-slate-200'
+                      }`}
                     />
+                    {referenceError ? (
+                      <p className="mt-1 text-[11px] font-medium text-rose-600">{referenceError}</p>
+                    ) : (
+                      <p className="mt-1 text-[11px] text-slate-400">
+                        Required identifier shown when selecting your signature on letters (2–500 characters).
+                      </p>
+                    )}
                   </div>
                 </>
               )}
 
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                  Signature Image (PNG / JPEG / WebP) {uploadingFor && '*'}
+                  Signature Image (PNG / JPEG / WebP) {imageRequired ? '*' : '(Optional)'}
                 </label>
-                <label className="flex items-center gap-3 p-3 rounded-xl border-2 border-dashed border-slate-200 bg-slate-50 hover:border-purple-500 cursor-pointer transition">
+                <label
+                  className={`flex items-center gap-3 p-3 rounded-xl border-2 border-dashed bg-slate-50 hover:border-purple-500 cursor-pointer transition ${
+                    fileError ? 'border-rose-400' : 'border-slate-200'
+                  }`}
+                >
                   <div className="w-20 h-14 rounded-lg bg-white border border-slate-200 flex items-center justify-center overflow-hidden shrink-0 p-1">
                     {previewUrl ? (
                       // eslint-disable-next-line @next/next/no-img-element
@@ -486,16 +577,33 @@ export const SignaturesManager: React.FC<SignaturesManagerProps> = ({
                     </div>
                     <div className="text-[11px] text-slate-500 mt-0.5">
                       Transparent PNG recommended · Max 5 MB
+                      {imageRequired ? ' · Required' : ''}
                     </div>
                   </div>
                   <input
                     type="file"
                     accept="image/png,image/jpeg,image/webp"
                     className="sr-only"
-                    onChange={(e) => handleFileChange(e.target.files?.[0] ?? null)}
+                    onChange={(e) => {
+                      handleFileChange(e.target.files?.[0] ?? null);
+                      e.target.value = '';
+                    }}
                   />
                 </label>
+                {fileError && (
+                  <p className="mt-1 text-[11px] font-medium text-rose-600">{fileError}</p>
+                )}
               </div>
+
+              {!isFormComplete && !busy && (
+                <p className="text-[11px] text-slate-500">
+                  {uploadingFor
+                    ? 'Select a valid image file to upload.'
+                    : sigType === 'handwritten_image'
+                    ? 'Provide a reference label and upload a signature image to enable registration.'
+                    : 'Enter a reference label (at least 2 characters) to enable registration.'}
+                </p>
+              )}
 
               <div className="flex items-center justify-end gap-3 pt-3 border-t border-slate-100">
                 <button
@@ -507,8 +615,8 @@ export const SignaturesManager: React.FC<SignaturesManagerProps> = ({
                 </button>
                 <button
                   type="submit"
-                  disabled={busy}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold text-white bg-purple-600 hover:bg-purple-700 rounded-xl transition shadow-sm disabled:opacity-60 cursor-pointer"
+                  disabled={busy || !isFormComplete}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold text-white bg-purple-600 hover:bg-purple-700 rounded-xl transition shadow-sm disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
                 >
                   {busy && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                   <span>

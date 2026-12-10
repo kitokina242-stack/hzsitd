@@ -8,6 +8,7 @@ import { Lock, Mail, Eye, EyeOff, AlertCircle, ArrowRight, ArrowLeft, CheckCircl
 import { useAppDispatch } from '@/store';
 import { apiSlice } from '@/store/apiSlice';
 import { useLoginMutation } from '@/modules/authmodule/services/authApi';
+import { isValidEmail } from '@/utils/validation';
 
 export const LoginPage: React.FC = () => {
   const router = useRouter();
@@ -25,14 +26,19 @@ export const LoginPage: React.FC = () => {
     setErrorMessage(null);
     setPendingNotice(false);
 
-    if (!email || !password) {
+    const trimmedEmail = email.trim();
+    if (!trimmedEmail || !password) {
       setErrorMessage('Please enter both your official email address and password.');
+      return;
+    }
+    if (!isValidEmail(trimmedEmail)) {
+      setErrorMessage('Please enter a valid official email address.');
       return;
     }
 
     try {
       dispatch(apiSlice.util.resetApiState());
-      await loginApi({ email, password }).unwrap();
+      await loginApi({ email: trimmedEmail, password }).unwrap();
       router.push('/dashboard');
     } catch (err: any) {
       console.warn('Backend login attempt returned error:', err);
@@ -115,7 +121,7 @@ export const LoginPage: React.FC = () => {
           )}
 
           {/* Login Form with Clean Underline Inputs */}
-          <form onSubmit={handleSubmit} className="space-y-6">
+          <form onSubmit={handleSubmit} noValidate className="space-y-6">
             <div>
               <label className="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1">
                 Official Staff Email

@@ -29,6 +29,12 @@ import {
 } from 'lucide-react';
 import { User, Directory, UserRole, AccountStatus } from '@/types/auth';
 import {
+  isValidEmail,
+  validateOptionalPhone,
+  validatePassword,
+  validateTextRange,
+} from '@/utils/validation';
+import {
   useGetAdminUsersListQuery,
   useCreateAdminUserMutation,
   useSetUserStatusMutation,
@@ -492,12 +498,33 @@ export const UsersManager: React.FC<UsersManagerProps> = ({
     setFormError(null);
     setFormSuccess(null);
 
-    if (!firstName.trim() || !lastName.trim() || !email.trim() || !password) {
-      setFormError('First Name, Last Name, Email, and Password are required.');
-      return;
-    }
-    if (password.length < 8) {
-      setFormError('Temporary password must be at least 8 characters.');
+    const firstErr = validateTextRange(firstName, {
+      label: 'First Name',
+      required: true,
+      min: 2,
+      max: 100,
+    });
+    const lastErr = validateTextRange(lastName, {
+      label: 'Last Name',
+      required: true,
+      min: 2,
+      max: 100,
+    });
+    const emailErr = isValidEmail(email)
+      ? null
+      : 'Please enter a valid official email address.';
+    const empErr = validateTextRange(employeeNumber, {
+      label: 'Staff / Employee ID',
+      required: false,
+      min: 2,
+      max: 50,
+    });
+    const phoneErr = validateOptionalPhone(phone);
+    const passErr = validatePassword(password, 'Temporary password');
+
+    const firstFailure = firstErr || lastErr || emailErr || empErr || phoneErr || passErr;
+    if (firstFailure) {
+      setFormError(firstFailure);
       return;
     }
 
@@ -557,8 +584,9 @@ export const UsersManager: React.FC<UsersManagerProps> = ({
     if (!resetModalUser) return;
     setResetError(null);
     setResetSuccess(null);
-    if (newPassword.length < 8) {
-      setResetError('Password must be at least 8 characters.');
+    const passErr = validatePassword(newPassword, 'New password');
+    if (passErr) {
+      setResetError(passErr);
       return;
     }
 
@@ -978,7 +1006,7 @@ export const UsersManager: React.FC<UsersManagerProps> = ({
             </div>
 
             {/* Scrollable Form Body */}
-            <form onSubmit={handleCreateUser} className="flex-1 overflow-y-auto p-6 space-y-6">
+            <form onSubmit={handleCreateUser} noValidate className="flex-1 overflow-y-auto p-6 space-y-6">
               {formSuccess && (
                 <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs space-y-2.5">
                   <div className="flex gap-2.5 items-center">
@@ -1186,8 +1214,14 @@ export const UsersManager: React.FC<UsersManagerProps> = ({
                 </button>
                 <button
                   type="submit"
-                  disabled={isCreating}
-                  className="px-5 py-2 rounded-xl text-xs font-bold text-white bg-purple-600 hover:bg-purple-700 shadow-sm disabled:opacity-60 transition cursor-pointer flex items-center gap-2"
+                  disabled={
+                    isCreating ||
+                    firstName.trim().length < 2 ||
+                    lastName.trim().length < 2 ||
+                    !isValidEmail(email) ||
+                    password.length < 8
+                  }
+                  className="px-5 py-2 rounded-xl text-xs font-bold text-white bg-purple-600 hover:bg-purple-700 shadow-sm disabled:opacity-50 disabled:cursor-not-allowed transition cursor-pointer flex items-center gap-2"
                 >
                   {isCreating ? (
                     <Loader2 className="w-4 h-4 animate-spin" />
@@ -1422,7 +1456,7 @@ export const UsersManager: React.FC<UsersManagerProps> = ({
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <form onSubmit={handleResetPassword} className="p-5 space-y-4">
+            <form onSubmit={handleResetPassword} noValidate className="p-5 space-y-4">
               {resetSuccess && (
                 <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs flex gap-2 items-center">
                   <Check className="w-4 h-4 text-emerald-600 shrink-0" />
@@ -1460,8 +1494,8 @@ export const UsersManager: React.FC<UsersManagerProps> = ({
                 </button>
                 <button
                   type="submit"
-                  disabled={isResettingPassword}
-                  className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 cursor-pointer"
+                  disabled={isResettingPassword || newPassword.trim().length < 8}
+                  className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
                 >
                   {isResettingPassword && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                   <span>{isResettingPassword ? 'Resetting…' : 'Reset Password'}</span>

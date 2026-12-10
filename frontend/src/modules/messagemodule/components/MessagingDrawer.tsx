@@ -43,6 +43,7 @@ import { useLtrGetRecipientsQuery } from '@/modules/lettermodule/services/letter
 import { hasPermission } from '@/modules/authmodule/utils/permissions';
 import { useSocket } from '@/modules/messagemodule/hooks/useSocket';
 import { useToast } from '@/components/ToastProvider';
+import { validateTextRange } from '@/utils/validation';
 import { User } from '@/types/auth';
 
 const API_BASE_URL =
@@ -445,6 +446,11 @@ export const MessagingDrawer: React.FC<MessagingDrawerProps> = ({
     e.preventDefault();
     if ((!inputText.trim() && pendingFiles.length === 0) || !activeConvId) return;
 
+    if (inputText.trim().length > 5000) {
+      setAttachmentError('Message text must be 5,000 characters or fewer.');
+      return;
+    }
+
     const filesToUpload = [...pendingFiles];
     const text =
       inputText.trim() ||
@@ -577,8 +583,14 @@ export const MessagingDrawer: React.FC<MessagingDrawerProps> = ({
           refetchConversations();
         }
       } else if (newChatType === 'group' || newChatType === 'letter') {
-        if (!newGroupName.trim()) {
-          setCreationError('Please provide a channel title.');
+        const titleErr = validateTextRange(newGroupName, {
+          label: 'Channel title',
+          required: true,
+          min: 2,
+          max: 255,
+        });
+        if (titleErr) {
+          setCreationError(titleErr);
           return;
         }
         if (selectedGroupMemberIds.length === 0) {
@@ -882,7 +894,7 @@ export const MessagingDrawer: React.FC<MessagingDrawerProps> = ({
                 </div>
 
                 {/* Form Body */}
-                <form onSubmit={handleCreateConversationSubmit} className="flex-1 flex flex-col p-6 overflow-hidden">
+                <form onSubmit={handleCreateConversationSubmit} noValidate className="flex-1 flex flex-col p-6 overflow-hidden">
                   {creationError && (
                     <div className="mb-4 p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs flex items-center gap-2">
                       <Info className="w-4 h-4 text-rose-400 shrink-0" />
@@ -1010,8 +1022,12 @@ export const MessagingDrawer: React.FC<MessagingDrawerProps> = ({
                         </label>
                         <input
                           type="text"
+                          maxLength={255}
                           value={newGroupName}
-                          onChange={(e) => setNewGroupName(e.target.value)}
+                          onChange={(e) => {
+                            setNewGroupName(e.target.value);
+                            if (creationError) setCreationError(null);
+                          }}
                           placeholder="e.g. Zonal Fiber Infrastructure Taskforce"
                           className="w-full px-3 py-2 bg-slate-800 border border-slate-700 rounded-xl text-white text-xs placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-emerald-500"
                           required
@@ -1107,11 +1123,11 @@ export const MessagingDrawer: React.FC<MessagingDrawerProps> = ({
                         <button
                           type="submit"
                           disabled={
-                            !newGroupName.trim() ||
+                            newGroupName.trim().length < 2 ||
                             selectedGroupMemberIds.length === 0 ||
                             isCreatingConv
                           }
-                          className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs disabled:opacity-50 transition shadow-md shadow-emerald-950/30 flex items-center gap-2 cursor-pointer"
+                          className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs disabled:opacity-50 disabled:cursor-not-allowed transition shadow-md shadow-emerald-950/30 flex items-center gap-2 cursor-pointer"
                         >
                           {isCreatingConv ? (
                             <>
@@ -1312,6 +1328,7 @@ export const MessagingDrawer: React.FC<MessagingDrawerProps> = ({
                   </button>
                   <input
                     type="text"
+                    maxLength={5000}
                     value={inputText}
                     onChange={(e) => setInputText(e.target.value)}
                     placeholder={`Message ${getConversationTitle(activeConv)}...`}
